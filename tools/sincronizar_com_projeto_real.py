@@ -32,11 +32,15 @@ RENOMEAR = {"relatorio_fretes_mot_ibacem_pegasus.py": "relatorio_fretes_mot_matr
             "relatorio_conferencia_ibacem_pegasus.py": "relatorio_conferencia_matriz_filial.py"}
 
 CONFIGS = ["settings.py", "frases.py", "pdd.py", "pagador.py", "classes_desconto.py"]
-SERVICOS = ["permissoes.py", "email_service.py", "excel_service.py", "clientes_transferencia.py"]
+SERVICOS = ["permissoes.py", "email_service.py", "excel_service.py", "clientes_transferencia.py", "inconsistencias_config.py", "inconsistencias_historico.py"]
 ASSETS = ["styles.css", "brasil_estados.geojson"]
 
 # Ordem importa: as trocas mais específicas vêm antes das genéricas.
 TROCAS_GERAIS = [
+    ("Agentes 42832 (CONTRATO PPE - CONTROLE) e 189 (CONTRATO ACC - CONTROLE)", "Agentes 4201 (CONTRATO PPE - CONTROLE) e 4202 (CONTRATO ACC - CONTROLE)"),
+    ("{42832: \"CONTRATO PPE - CONTROLE\", 189: \"CONTRATO ACC - CONTROLE\"}", "{4201: \"CONTRATO PPE - CONTROLE\", 4202: \"CONTRATO ACC - CONTROLE\"}"),
+    ("Nome com WDC, Livetech ou Parcelamento", "Nome com Empresa A, Empresa B ou Parcelamento"),
+    ("(WDC, Livetech, PARCELAMENTO ICMS, SEFAZ...)", "(Empresa A, Empresa B, PARCELAMENTO DE IMPOSTO...)"),
     ("https://glpi.corporativo.ibacem.com.br/glpi", "https://exemplo.com.br/suporte"),
     ("Contas a Receber - Ibacem", "Contas a Receber - Exportação"),
     ("Contas_a_Receber_Ibacem", "Contas_a_Receber_Exportacao"),
@@ -78,7 +82,7 @@ MODULOS_FORA_APP = ["relatorio_extrato_saldo_bancos", "relatorio_movimentacao_fi
 
 # Nomes que NÃO podem aparecer em nenhum arquivo da demo.
 PROIBIDOS = ["ibacem", "pegasus", "arcelor", "mittal", "werbeth", "sonda", "zanlorenzi", "atacadao", "glpi.corporativo",
-             "amana", "osmar", "multicom", "nicolini"]
+             "amana", "osmar", "multicom", "nicolini", "livetech", "wdc"]
 
 
 def _ler(p: Path) -> str:

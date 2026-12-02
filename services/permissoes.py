@@ -52,6 +52,7 @@ def nome_grupo_valido(nome) -> bool:
 _SUBSTITUIDOS = {
     "Financeiro > Contas a Receber": ["Financeiro > Visão Geral MI-ME", "Financeiro > Mercado Interno",
                                       "Financeiro > Mercado Externo"],
+    "Financeiro > Inconsistências": ["Tesouraria > Inconsistências"],        # painel movido para a Tesouraria (27/11/2026)
 }
 
 
@@ -103,7 +104,7 @@ def carregar(arquivo: Path = ARQUIVO) -> dict:
     for fixo in GRUPOS_SO_MEMBROS:
         dados["grupos"][fixo]["paineis"] = []
         dados["grupos"][fixo]["relatorios"] = []
-    dados["desativados"] = sorted(set(_migrar_relatorios(bruto.get("desativados") or [])))
+    dados["desativados"] = sorted(set(_migrar_paineis(_migrar_relatorios(bruto.get("desativados") or []))))
     return dados
 
 

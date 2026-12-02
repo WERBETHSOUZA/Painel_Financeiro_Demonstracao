@@ -577,3 +577,88 @@ def carregar_descontos_operacionais_mi(data_inicio: str, data_fim: str) -> pd.Da
 @st.cache_data(show_spinner=False)
 def carregar_fretes_mot_matriz_filial(data_inicio: str, data_fim: str) -> pd.DataFrame:
     return nv.fretes_mot(_data(data_inicio), _data(data_fim))
+
+
+# ── Movimento Financeiro, regras e histórico das Inconsistências (dados inventados) ──────────────────────────────
+
+_EMPRESAS_MOV = {6: "AGRÍCOLA DEMONSTRAÇÃO", 25: "TECNOLOGIA DEMONSTRAÇÃO", 42500: "TRANSPORTADORA DEMONSTRAÇÃO"}
+
+
+@st.cache_data(show_spinner=False)
+def carregar_organizacoes_movimento() -> pd.DataFrame:
+    """Organizações do filtro da tela Movimento Financeiro (COD_ORG, ORGANIZACAO), inventadas."""
+    return pd.DataFrame({"COD_ORG": list(_EMPRESAS_MOV), "ORGANIZACAO": [f"{n} - CONSOLIDADORA FISCAL" for n in _EMPRESAS_MOV.values()]})
+
+
+@st.cache_data(show_spinner=False)
+def carregar_movimento_financeiro(data_inicio: str, data_fim: str, orgs: tuple) -> pd.DataFrame:
+    """Movimento do banco inventado (mesmas colunas do painel real): uma linha por rateio de classe/centro de custo/projeto, com Tipo
+    Pago/Recebido/Estorno e juros e desconto em linhas próprias; o Valor positivo é entrada (Crédito) e o negativo, saída (Débito)."""
+    cols = ["ORG", "FILIAL", "DATA", "BANCO", "NUM_BANCO", "DOCUMENTO", "COD_FAVORECIDO", "FAVORECIDO", "MERCADO", "PARCELA", "VALOR", "NATUREZA", "TIPO",
+            "ACAO", "COD_ACAO", "CLASSE", "CENTRO_CUSTO", "PROJETO", "NUM_CONTRAPARTIDA", "OBSERVACAO"]
+    ini, fim = _data(data_inicio), _data(data_fim)
+    bancos = {6: [(101, "BANCO ALFA - AG 0001 CC 12345-6"), (102, "BANCO BETA - AG 0002 CC 23456-7"), (103, "BANCO GAMA - AG 0003 CC 34567-8")],
+              25: [(201, "BANCO ALFA - AG 0001 CC 45678-9"), (202, "BANCO DELTA - AG 0004 CC 56789-0")], 42500: [(301, "BANCO BETA - AG 0002 CC 67890-1")]}
+    classes = [("1278 - Receita de Vendas Mercado Interno", "116 - RECEITA DE VENDAS", "8 - COMERCIAL"), ("1336 - Receita de Vendas Mercado Externo", "116 - RECEITA DE VENDAS", "8 - COMERCIAL")]
+    despesas = [("152 - Salários e Encargos", "10 - DIRETORIA GERAL", "73 - APOIO ADMINISTRATIVO"), ("204 - Consultoria e Serviços de Terceiros", "25 - OPERACIONAL", "74 - APOIO OPERACIONAL"),
+                ("190 - Materiais de Manutenção", "25 - OPERACIONAL", "74 - APOIO OPERACIONAL"), ("397 - Fretes e Transportes", "29 - LOGÍSTICA", "74 - APOIO OPERACIONAL")]
+    clientes = [(c[0], c[1], c[4]) for c in _CLIENTES]
+    fornecedores = [(2000 + i, f"FORNECEDOR DEMO {i:02d}") for i in range(1, 25)]
+    rng = np.random.RandomState(nv.SEMENTE + 91)
+    linhas, num = [], 4000000
+    for dia in pd.date_range(ini, fim):
+        if dia.weekday() >= 5:
+            continue
+        for org in orgs:
+            for cod_banco, nome_banco in bancos.get(int(org), bancos[6]):
+                banco = f"{cod_banco} - {nome_banco}"
+                for _ in range(int(rng.randint(2, 7))):
+                    num += 1
+                    entrada = rng.rand() < 0.4
+                    doc = f"89149100001{rng.randint(10**8, 10**9)}"
+                    if entrada:
+                        cod, nome, pais = clientes[rng.randint(len(clientes))]
+                        for k in range(int(rng.choice([1, 1, 2]))):
+                            cl = classes[rng.randint(len(classes))]
+                            linhas.append([org, 1, dia, banco, num, doc, cod, nome, "MI" if pais == "BRA" else "ME", f"{rng.randint(1, 4):03d}", round(float(rng.uniform(900, 60000)), 2),
+                                           "Crédito", "Recebido", "944 - GERAL - Baixas do Contas a Receber", 944, cl[0], cl[1], cl[2], num + 1 + k, ""])
+                    else:
+                        cod, nome = fornecedores[rng.randint(len(fornecedores))]
+                        for k in range(int(rng.choice([1, 1, 2, 3]))):
+                            cl = despesas[rng.randint(len(despesas))]
+                            linhas.append([org, 1, dia, banco, num, doc, cod, nome, "", f"{rng.randint(1, 4):03d}", -round(float(rng.uniform(300, 45000)), 2),
+                                           "Débito", "Pago", "116 - GERAL - Baixas no Contas a Pagar", 116, cl[0], cl[1], cl[2], num + 1 + k, ""])
+                        if rng.rand() < 0.08:       # juros do título pago, em linha própria
+                            linhas.append([org, 1, dia, banco, num, doc, cod, nome, "", "001", -round(float(rng.uniform(20, 900)), 2), "Débito", "Juros",
+                                           "116 - GERAL - Baixas no Contas a Pagar", 116, "271 - Juros s/ Empréstimos e Financiamentos", "127 - OPERAÇÕES FINANCEIRAS", "74 - APOIO OPERACIONAL", num + 9, ""])
+                    if rng.rand() < 0.03:           # estorno de baixa a pagar
+                        num += 1
+                        cod, nome = fornecedores[rng.randint(len(fornecedores))]
+                        cl = despesas[rng.randint(len(despesas))]
+                        linhas.append([org, 1, dia, banco, num, doc, cod, nome, "", "001", round(float(rng.uniform(300, 9000)), 2), "Crédito", "Estorno",
+                                       "113 - GERAL - Estorno de Baixa no Contas a Pagar", 113, cl[0], cl[1], cl[2], num + 1, ""])
+    df = pd.DataFrame(linhas, columns=cols)
+    return df.sort_values(["ORG", "BANCO", "DATA", "NUM_BANCO"], kind="stable").reset_index(drop=True)
+
+
+@st.cache_data(show_spinner=False)
+def calcular_aps_erro(data_inicio: str, data_fim: str) -> pd.DataFrame:
+    """Mesmas linhas de carregar_aps_erro, com o número do lançamento (usado pelo registro do histórico das Inconsistências)."""
+    df = carregar_aps_erro(data_inicio, data_fim).copy()
+    df["NUM_LANCTO"] = 5000000 + np.arange(len(df))
+    return df
+
+
+@st.cache_data(show_spinner=False)
+def carregar_agentes_emprestimo() -> pd.DataFrame:
+    return pd.DataFrame({"COD_AGENTE": [4101, 4102, 4103], "NOME_AGENTE": ["BANCO ALFA - CCB AGRO 001", "BANCO BETA - FINANCIAMENTO 002", "BANCO GAMA - CAPITAL DE GIRO 003"]})
+
+
+def buscar_agentes(texto: str) -> pd.DataFrame:
+    """Agentes inventados para a busca da tela de regras das Inconsistências (por código ou parte do nome)."""
+    todos = pd.DataFrame({"COD_AGENTE": [4101, 4102, 4103, 4201, 4202, 2001, 2002, 2003], "NOME_AGENTE": ["BANCO ALFA - CCB AGRO 001", "BANCO BETA - FINANCIAMENTO 002",
+                          "BANCO GAMA - CAPITAL DE GIRO 003", "CONTRATO PPE - CONTROLE", "CONTRATO ACC - CONTROLE", "FORNECEDOR DEMO 01", "FORNECEDOR DEMO 02", "PARCELAMENTO IMPOSTO DEMO"]})
+    texto = (texto or "").strip().upper()
+    if not texto:
+        return todos.iloc[0:0]
+    return todos[todos["COD_AGENTE"].astype(str).eq(texto) | todos["NOME_AGENTE"].str.upper().str.contains(texto, regex=False)].reset_index(drop=True)

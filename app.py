@@ -11,7 +11,7 @@ from services.auth_service import authenticate_user, sanitize_username
 from services import permissoes
 from utils import atualizacao
 from services.data_service import (
-    carregar_aps_erro, carregar_pendencias_conciliacao, carregar_organizacoes_conciliacao, carregar_contas_conciliacao,
+    carregar_aps_erro, carregar_pendencias_conciliacao, carregar_organizacoes_conciliacao, carregar_contas_conciliacao, carregar_movimento_financeiro, carregar_organizacoes_movimento,
     carregar_relatorio_approvo, carregar_contas_receber, carregar_total_faturado_cliente,
     carregar_faturado_mensal_cliente, carregar_faturado_mensal_mi,
     carregar_contas_apagar, carregar_boletos_dda, DATA_CORTE_CONTAS_APAGAR, atualizar_se_antigo,
@@ -20,7 +20,7 @@ from services.data_service import (
     carregar_adiantamento_saldo_agente, carregar_variacao_cambial_me,
 )
 from components import rodape_lateral
-from views import inconsistencias, relatorios, contas_receber, relatorio_contas_apagar, grupo_credito, situacao_cliente, boletos_dda, adiantamentos, contas_receber_painel, relatorio_contas_receber, relatorio_contas_receber_mi, relatorio_fretes_mot_matriz_filial, faturamento_cliente_grupo, relatorio_desconto_financeiro_pendente, relatorio_descontos_operacionais_mi, relatorio_recebimentos, relatorio_boleto_nao_gerado, relatorio_grupos_credito, relatorio_variacao_cambial_me, acessos, faturamento_estado, visao_geral_comercial, resumo_pendencias, pendencias_conciliacao
+from views import inconsistencias, inconsistencias_historico, relatorios, contas_receber, relatorio_contas_apagar, grupo_credito, situacao_cliente, boletos_dda, adiantamentos, contas_receber_painel, relatorio_contas_receber, relatorio_contas_receber_mi, relatorio_fretes_mot_matriz_filial, faturamento_cliente_grupo, relatorio_desconto_financeiro_pendente, relatorio_descontos_operacionais_mi, relatorio_recebimentos, relatorio_boleto_nao_gerado, relatorio_grupos_credito, relatorio_variacao_cambial_me, acessos, faturamento_estado, visao_geral_comercial, resumo_pendencias, pendencias_conciliacao, movimento_financeiro
 
 
 def _pagina_aprovadores():
@@ -363,6 +363,16 @@ if not st.session_state.get("authentication_status"):
 
 # ── Usuário autenticado ───────────────────────────────────────────────────────
 usuario = st.session_state.get("username", "")
+
+
+@st.cache_resource(show_spinner=False)
+def _registro_diario_inconsistencias():
+    """Liga uma vez por servidor a thread que registra o histórico das Inconsistências (uma vez por dia, em segundo plano)."""
+    from services import inconsistencias_historico
+    return inconsistencias_historico.iniciar_registro_diario()
+
+
+_registro_diario_inconsistencias()
 nome = st.session_state.get("name", "")
 grupos_ad = st.session_state.get("ad_groups", [])
 
@@ -434,6 +444,7 @@ _ICONES_MENU = {
     "Tesouraria > Saldos Bancários": '<rect x="2" y="4" width="12" height="9" rx="1.5"/><path d="M2 7h12"/><circle cx="11" cy="10" r=".6"/>',
     "Tesouraria > Extratos Bancários": '<path d="M3 6h10M10.5 3.5 13 6l-2.5 2.5M13 10.5H3M5.5 8 3 10.5 5.5 13"/>',
     "Tesouraria > Pendências de Conciliação": '<rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6.5l1.5 1.5 3-3M5.5 11h5"/>',
+    "Tesouraria > Movimento Financeiro": '<path d="M3 5h10M10.5 2.5 13 5l-2.5 2.5M13 11H3M5.5 8.5 3 11l2.5 2.5"/>',
     "Tesouraria > Recebimento por Banco": '<path d="M8 2v7M5 6.5l3 3 3-3M3 11v2.5h10V11"/>',
     "Comercial > Visão Geral Comercial": '<circle cx="8" cy="8" r="6"/><path d="M10.5 5.5 9 9 5.5 10.5 7 7z"/>',
     "Comercial > Pendências Gestão Documental": '<path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13M6 8.5h5M6 11h5"/>',
@@ -511,6 +522,7 @@ PAINEIS_ADMIN = [
     ]),
     ("🏛️", "Tesouraria", [
         ("🧾", "Pendências de Conciliação"),
+        ("📒", "Movimento Financeiro"),
         ("❌", "Inconsistências"),
         ("💵", "Recebimento por Banco"),
     ]),
@@ -532,6 +544,7 @@ PAINEIS_ANALISTA = [
     ]),
     ("🏛️", "Tesouraria", [
         ("🧾", "Pendências de Conciliação"),
+        ("📒", "Movimento Financeiro"),
         ("❌", "Inconsistências"),
         ("💵", "Recebimento por Banco"),
     ]),
@@ -572,7 +585,7 @@ if permissoes.tem_resumo_pendencias(usuario, _dados_perm):
     paineis = [("🚨", "Resumo Pendências")] + list(paineis)
 paginas_relatorios_visiveis = {k: v for k, v in paginas_relatorios_visiveis.items() if k not in _desativados}
 st.session_state["_relatorios_visiveis"] = list(paginas_relatorios_visiveis)
-PAINEIS_FIXOS = ["Acessos"] if eh_admin else []  # abre pelo botão "Admin" ao lado de Sair, fora da lista do menu
+PAINEIS_FIXOS = (["Acessos"] + (["Histórico das Inconsistências"] if perfil == "admin" else [])) if eh_admin else []  # abre pelo botão "Admin" ao lado de Sair, fora da lista do menu
 
 def _paineis_folha(lista):
     folhas = []
@@ -885,6 +898,8 @@ with st.sidebar:
             st.session_state.pop(chave_rci, None)
         for chave_pc in ["_pc_periodo", "pc_periodo", "_pc_org", "pc_org", "pc_nat"] + [k for k in list(st.session_state) if str(k).startswith("pc_conta")]:
             st.session_state.pop(chave_pc, None)       # Pendências de Conciliação abre no mês vigente, sem relatório gerado
+        for chave_mf in ["_mf_periodo", "mf_periodo", "_mf_org", "mf_org", "mf_nat", "mf_tipo"] + [k for k in list(st.session_state) if str(k).startswith("mf_banco")]:
+            st.session_state.pop(chave_mf, None)       # Movimento Financeiro abre no mês vigente, sem relatório gerado
         for chave_rcmi in ["_rcmi_periodo", "rcmi_vencimento", "rcmi_status", "rcmi_grupo"]:
             st.session_state.pop(chave_rcmi, None)
         for chave in ["vencidas", "inconsistencias", "filtro_padrao",
@@ -1094,7 +1109,11 @@ with st.container():
         )
 
     elif painel_atual == "Tesouraria > Inconsistências":
-        inconsistencias.render(carregar_aps_erro)       # o período é escolhido na tela e só ele vai ao banco
+        inconsistencias.render(carregar_aps_erro,
+                               abrir_historico=(lambda: st.session_state.update(_painel_ativo="Histórico das Inconsistências")) if perfil == "admin" else None)       # o período é escolhido na tela e só ele vai ao banco; o Histórico é só do administrador padrão
+
+    elif painel_atual == "Histórico das Inconsistências" and perfil == "admin":
+        inconsistencias_historico.render(carregar_aps_erro, lambda: st.session_state.update(_painel_ativo="Tesouraria > Inconsistências"))
 
     elif painel_atual in ("Financeiro > Visão Geral MI-ME", "Financeiro > Mercado Interno", "Financeiro > Mercado Externo"):
         with st.spinner("Carregando dados..."):
@@ -1159,6 +1178,9 @@ with st.container():
 
     elif painel_atual == "Tesouraria > Pendências de Conciliação":
         pendencias_conciliacao.render(carregar_pendencias_conciliacao, carregar_organizacoes_conciliacao, carregar_contas_conciliacao)       # o período é escolhido na tela e só ele vai ao banco
+
+    elif painel_atual == "Tesouraria > Movimento Financeiro":
+        movimento_financeiro.render(carregar_movimento_financeiro, carregar_organizacoes_movimento)       # período e organização escolhidos na tela; só eles vão ao banco
 
     elif painel_atual == "Tesouraria > Recebimento por Banco":
         relatorio_recebimentos.render()

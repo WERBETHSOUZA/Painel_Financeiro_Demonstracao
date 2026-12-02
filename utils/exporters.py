@@ -44,6 +44,7 @@ def exportar_excel(df: pd.DataFrame, nome_aba: str = "RELATORIO", colunas_situac
                    colunas_percentual: tuple = (), colunas_destacadas: tuple = (),
                    colunas_status: dict = None,
                    colunas_verde_vermelho: tuple = (),
+                   colunas_negativo_vermelho: tuple = (),
                    colunas_valor_abs: tuple = (),
                    colunas_sempre_verde: tuple = (),
                    colunas_sempre_vermelho: tuple = (),
@@ -170,6 +171,19 @@ def exportar_excel(df: pd.DataFrame, nome_aba: str = "RELATORIO", colunas_situac
                             font=Font(color=fonte),
                         ),
                     )
+
+        # ── Negativo em vermelho e positivo em preto, os dois em negrito — só a fonte, sem fundo ──
+        if colunas_negativo_vermelho and len(df) > 0:
+            from openpyxl.formatting.rule import CellIsRule
+            for i, coluna in enumerate(df.columns, start=1):
+                if coluna in colunas_negativo_vermelho and pd.api.types.is_numeric_dtype(df[coluna]):
+                    letra = get_column_letter(i)
+                    planilha.conditional_formatting.add(
+                        f"{letra}2:{letra}{len(df) + 1}",
+                        CellIsRule(operator="lessThan", formula=["0"], fill=PatternFill(fill_type=None), font=Font(color="FF0000", bold=True)))
+                    planilha.conditional_formatting.add(
+                        f"{letra}2:{letra}{len(df) + 1}",
+                        CellIsRule(operator="greaterThanOrEqual", formula=["0"], fill=PatternFill(fill_type=None), font=Font(color="000000", bold=True)))
 
         # ── Verde/Vermelho por sinal — somente cor da fonte, sem fundo ──────────
         if colunas_verde_vermelho and len(df) > 0:
@@ -761,20 +775,22 @@ def exportar_excel_faturamento_cliente_grupo(
     # ── Clientes do grupo (PV/NF/Total — consumo do limite de crédito), só Grupo ──
     if clientes_pv_nf:
         linha_header_grupo = kpi_fim + 3
-        cabecalhos = ["Cód. Agente", "Cliente", "PV", "NF", "Total"]
+        cabecalhos = ["Cód. Agente", "Cliente", "CNPJ", "PV", "NF", "Total"]
         for j, texto in enumerate(cabecalhos, start=1):
             cel = ws.cell(row=linha_header_grupo, column=j, value=texto)
             cel.font = fonte_header
             cel.fill = fundo_header
-        for i, (nome, cod, pv, nf, total) in enumerate(clientes_pv_nf, start=linha_header_grupo + 1):
+        for i, (nome, cod, pv, nf, total, cnpj) in enumerate(clientes_pv_nf, start=linha_header_grupo + 1):
             ws.cell(row=i, column=1, value=cod)
             ws.cell(row=i, column=2, value=str(nome))
-            for col_idx, valor in ((3, pv), (4, nf), (5, total)):
+            ws.cell(row=i, column=3, value=str(cnpj or ""))
+            for col_idx, valor in ((4, pv), (5, nf), (6, total)):
                 cel = ws.cell(row=i, column=col_idx, value=valor)
                 cel.number_format = _FORMATO_CONTABIL
         maior_nome = max((len(str(n)) for n, *_ in clientes_pv_nf), default=8)
+        ws.column_dimensions["C"].width = max(ws.column_dimensions["C"].width or 0, 20)
         ws.column_dimensions["B"].width = max(ws.column_dimensions["B"].width or 0, min(60, maior_nome + 2))
-        for letra in ("C", "D", "E"):
+        for letra in ("D", "E", "F"):
             ws.column_dimensions[letra].width = max(ws.column_dimensions[letra].width or 0, 16)
 
     # ── Aba com a lista completa de títulos em aberto ────────────────────────
@@ -1277,6 +1293,53 @@ def exportar_excel_abas_recebimentos(abas: list[dict]) -> bytes:
             ws.freeze_panes = "A4"
     for (aba_nome, letra), w in larguras.items():
         wb[aba_nome].column_dimensions[letra].width = w
+    saida = BytesIO()
+    wb.save(saida)
+    return saida.getvalue()
+
+
+def adicionar_aba_movimento(xlsx_bytes: bytes, df: pd.DataFrame, nome_aba: str = "MOVIMENTO", titulo: str = "") -> bytes:
+    """Acrescenta ao Excel uma aba com o movimento do banco (Recebimento por Banco): cabeçalho azul-marinho, zebra, filtro, primeira linha congelada, Data
+    em dd/mm/aaaa, Valor com duas casas (positivo em preto e negativo em vermelho, os dois em negrito) e colunas de código como número. `df` traz as colunas
+    já com os títulos finais; "Data" é datetime e "Valor" numérico."""
+    from openpyxl import load_workbook
+    from openpyxl.formatting.rule import CellIsRule
+
+    wb = load_workbook(BytesIO(xlsx_bytes))
+    ws = wb.create_sheet(nome_aba)
+    fonte_header = Font(color="FFFFFF", bold=True)
+    fundo_header = PatternFill(start_color="1F3864", end_color="1F3864", fill_type="solid")
+    zebra = PatternFill(start_color="EEF4FB", end_color="EEF4FB", fill_type="solid")
+    df = df.astype(object).where(df.notna(), None)
+    for j, col in enumerate(df.columns, start=1):
+        c = ws.cell(row=1, column=j, value=col)
+        c.font, c.fill = fonte_header, fundo_header
+        c.alignment = Alignment(vertical="center")
+    centro = {"Filial", "Data", "Natureza", "Tipo", "Mercado", "Parcela", "Cód. Favorecido"}
+    for i, linha in enumerate(df.itertuples(index=False), start=2):
+        for j, val in enumerate(linha, start=1):
+            if hasattr(val, "to_pydatetime"):
+                val = val.to_pydatetime()
+            c = ws.cell(row=i, column=j, value=val)
+            if i % 2 == 1:
+                c.fill = zebra
+            col = df.columns[j - 1]
+            if col == "Data":
+                c.number_format = "dd/mm/yyyy"
+            elif col == "Valor":
+                c.number_format = "#,##0.00"
+            if col in centro:
+                c.alignment = Alignment(horizontal="center")
+    for j, col in enumerate(df.columns, start=1):
+        maior = max((len(str(v)) for v in df[col] if v is not None and not hasattr(v, "year")), default=0)
+        ws.column_dimensions[get_column_letter(j)].width = min(max(len(str(col)), maior, 10 if col == "Data" else 0) + 3, 50)
+    if "Valor" in df.columns and len(df):
+        letra = get_column_letter(list(df.columns).index("Valor") + 1)
+        faixa = f"{letra}2:{letra}{len(df) + 1}"
+        ws.conditional_formatting.add(faixa, CellIsRule(operator="lessThan", formula=["0"], fill=PatternFill(fill_type=None), font=Font(color="FF0000", bold=True)))
+        ws.conditional_formatting.add(faixa, CellIsRule(operator="greaterThanOrEqual", formula=["0"], fill=PatternFill(fill_type=None), font=Font(color="000000", bold=True)))
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(df.columns))}{len(df) + 1}"
     saida = BytesIO()
     wb.save(saida)
     return saida.getvalue()

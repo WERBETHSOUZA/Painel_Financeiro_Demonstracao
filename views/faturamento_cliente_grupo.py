@@ -22,6 +22,7 @@ from services.data_service import carregar_historico_pagamentos_me, carregar_his
 from utils.exporters import adicionar_perfil_e_titulos_pagos, exportar_excel, exportar_excel_faturamento_cliente_grupo
 from utils.prazos import calcular_dias_prazo, formatar_dias_html, formatar_dias_unificado_html, nullar_zeros_dias, texto_dias_para_imagem, VERDE_DIAS, VERMELHO_DIAS
 from utils.imagem_email import gerar_imagem_resumo_titulos, png_para_pdf
+from utils.formatters import formatar_cnpj_cpf
 from utils.mercado import sufixo_mercado
 from views.contas_receber_painel import _COR_MI, _abrev, _bloco
 from views.faturamento_ano import (_MESES, dados_faturamento_ano, dados_faturamento_mes, dados_variacao_anual,
@@ -574,12 +575,14 @@ def render(
         _card_num("% Inadimplência", f"{pct_inadimplencia:.2f}%".replace(".", ","),
                   cor_borda=cor_inadimplencia, largura="100%", altura=_H),
     ]
+    # Ordem: Adiantamento, Situação Faturamento, Situação Documental e Perfil de pagamento (quando há histórico).
     _grupo_situacao = [
-        _card_topo("Situação Documental", situacao_cliente.capitalize(),
-                   cor_borda=cor_sit, largura="100%", altura=_H),
+        _ADTO,   # o valor do adiantamento só carrega ao clicar no botão do card
         _card_topo("Situação Faturamento", _sit_fat_val, subtitulo=_sit_fat_sub,
                    cor_borda=_sit_fat_cor, largura="100%", altura=_H),
-    ] + ([_card_perfil_pagamento(df_hist, _H)] if _com_historico else []) + [_ADTO]   # Adiantamento por último: só carrega ao clicar
+        _card_topo("Situação Documental", situacao_cliente.capitalize(),
+                   cor_borda=cor_sit, largura="100%", altura=_H),
+    ] + ([_card_perfil_pagamento(df_hist, _H)] if _com_historico else [])
 
     _tam_linhas, _cards_fcg = [], []
     # Cliente só do Mercado Externo: sem o card de perfil são 12 cards, que fecham 3 linhas de 4 (grade única, sem buracos).
@@ -744,14 +747,16 @@ def render(
             df_g["CONSUMIDO_EM_NF"] = pd.to_numeric(df_g.get("CONSUMIDO_EM_NF"), errors="coerce").fillna(0.0)
             df_g["TOTAL_CONSUMIDO"] = df_g["CONSUMIDO_EM_PV"] + df_g["CONSUMIDO_EM_NF"]
             df_g = df_g.sort_values("TOTAL_CONSUMIDO", ascending=False)
+            _cnpj_g = df_g["CNPJ"].apply(formatar_cnpj_cpf) if "CNPJ" in df_g.columns else pd.Series([""] * len(df_g), index=df_g.index)   # 00.000.000/0000-00, como no Grupo de Crédito
             clientes_pv_nf = list(zip(
                 df_g["NOME_AGENTE"], df_g["COD_AGENTE"],
-                df_g["CONSUMIDO_EM_PV"], df_g["CONSUMIDO_EM_NF"], df_g["TOTAL_CONSUMIDO"],
+                df_g["CONSUMIDO_EM_PV"], df_g["CONSUMIDO_EM_NF"], df_g["TOTAL_CONSUMIDO"], _cnpj_g,
             ))
             df_pv_nf_tela = pd.DataFrame({
                 "Cód. Agente": df_g["COD_AGENTE"].astype(str),
                 "ESTADO": df_g["UF"] if "UF" in df_g.columns else "-",
                 "Cliente": df_g["NOME_AGENTE"],
+                "CNPJ": _cnpj_g,
                 "PV": df_g["CONSUMIDO_EM_PV"].apply(_formatar_numero),
                 "NF": df_g["CONSUMIDO_EM_NF"].apply(_formatar_numero),
                 "Total": df_g["TOTAL_CONSUMIDO"].apply(_formatar_numero),

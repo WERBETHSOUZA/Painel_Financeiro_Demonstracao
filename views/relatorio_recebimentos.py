@@ -13,8 +13,11 @@ import streamlit as st
 
 from components.buttons import botao_exportar_excel
 from components.cards import card_html, render_cards_row, render_tabela_html
-from services.data_service import carregar_organizacoes_recebimentos, carregar_recebimentos
-from utils.exporters import _FORMATO_CONTABIL, adicionar_aba_resumo_recebimentos, exportar_excel
+from services.data_service import carregar_movimento_financeiro, carregar_organizacoes_recebimentos, carregar_recebimentos
+from utils.pdf_conciliacao import nome_empresa
+from utils.exporters import _FORMATO_CONTABIL, adicionar_aba_movimento, adicionar_aba_resumo_recebimentos, exportar_excel
+
+_LIMITE_TELA = 1000          # linhas mostradas na tela; o Excel traz todas
 
 # Larguras mínimas (com folga para o botão de filtro do cabeçalho); os identificadores ficam no formato Geral.
 _LARGURAS = {"Organização": 42, "Cód. Filial": 13, "Ação": 48, "Cód_Banco": 14, "Documento": 17, "Cód. Agente": 14, "Mercado": 11, "Parcela": 10, "Valor Baixa": 16}
@@ -70,6 +73,31 @@ def _ajustar_aba_baixas(xlsx: bytes) -> bytes:
     return saida.getvalue()
 
 
+def _pasta_vazia() -> bytes:
+    """Pasta de trabalho sem abas úteis (a aba padrão é removida quando a MOVIMENTO entra)."""
+    from io import BytesIO
+    from openpyxl import Workbook
+
+    saida = BytesIO()
+    Workbook().save(saida)
+    return saida.getvalue()
+
+
+def _movimento_primeiro(xlsx: bytes) -> bytes:
+    """Deixa a aba MOVIMENTO como primeira e tira a aba vazia padrão, se existir."""
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    wb = load_workbook(BytesIO(xlsx))
+    if "Sheet" in wb.sheetnames and len(wb.sheetnames) > 1:
+        del wb["Sheet"]
+    wb.move_sheet("MOVIMENTO", offset=-wb.sheetnames.index("MOVIMENTO"))
+    wb.active = 0
+    saida = BytesIO()
+    wb.save(saida)
+    return saida.getvalue()
+
+
 def _periodo(dt_ini: datetime.date, dt_fim: datetime.date) -> str:
     return f"{dt_ini:%d/%m/%Y}" if dt_ini == dt_fim else f"{dt_ini:%d/%m/%Y} a {dt_fim:%d/%m/%Y}"
 
@@ -111,61 +139,67 @@ def render() -> None:
     if not orgs_sel:
         st.info("Selecione ao menos uma organização na barra lateral.")
         return
+    orgs_busca = tuple(sorted(rotulos[o] for o in orgs_sel))
+    ini_txt, fim_txt = dt_ini.strftime("%d/%m/%Y"), dt_fim.strftime("%d/%m/%Y")
     with st.spinner("Carregando dados..."):
-        df = carregar_recebimentos(dt_ini.strftime("%d/%m/%Y"), dt_fim.strftime("%d/%m/%Y"),
-                                   tuple(sorted(rotulos[o] for o in orgs_sel)))
-
-    if df is None or df.empty:
-        st.info("Nenhuma baixa no período.")
+        mov = carregar_movimento_financeiro(ini_txt, fim_txt, orgs_busca)
+    if mov is None or mov.empty:
+        st.info("Nenhum recebimento no período.")
         return
-    if not set(_COLUNAS).issubset(df.columns):
-        st.warning("Dados incompletos para montar este relatório.")
+    # o recebido no banco = entrada nas contas bancárias por baixa de cliente (ações 944, 434 e 981): é o movimento do banco, que fecha com o Mega
+    mov = mov[(mov["TIPO"] == "Recebido") & mov["COD_ACAO"].isin([944, 434, 981])]
+    if mov.empty:
+        st.info("Nenhum recebimento no período.")
         return
+    mov = mov.assign(NOME_BANCO=mov["BANCO"].str.split(" - ", n=1).str[-1])
 
     with st.sidebar:
         mercados = st.multiselect("Mercado", ["MI", "ME"], default=[], key="rrm_mercado",
                                   placeholder="Todos os mercados", help="Vazio traz MI e ME.")
-        bancos = st.multiselect("Banco", sorted(df["BANCO"].dropna().unique()), default=[], key="rrm_banco",
+        bancos = st.multiselect("Banco", sorted(mov["NOME_BANCO"].dropna().unique()), default=[], key="rrm_banco",
                                 placeholder="Todos os bancos", help="Vazio traz todos os bancos.")
     if mercados:
-        df = df[df["MERCADO"].isin(mercados)]
+        mov = mov[mov["MERCADO"].isin(mercados)]
     if bancos:
-        df = df[df["BANCO"].isin(bancos)]
-    if df.empty:
-        st.info("Nenhuma baixa com os filtros selecionados.")
+        mov = mov[mov["NOME_BANCO"].isin(bancos)]
+    if mov.empty:
+        st.info("Nenhum recebimento com os filtros selecionados.")
         return
 
-    colunas = dict(_COLUNAS)
-    df = df[list(colunas)].rename(columns=colunas)
-    df["Data Baixa"] = pd.to_datetime(df["Data Baixa"], errors="coerce")
-    df["Valor Baixa"] = pd.to_numeric(df["Valor Baixa"], errors="coerce")
-    # Cód_Banco e Documento como número; o documento da baixa de ND tem 20 dígitos e fica como texto
-    _banco = pd.to_numeric(df["Cód_Banco"], errors="coerce")
-    if _banco.notna().all():
-        df["Cód_Banco"] = _banco.astype("int64")
-    df["Cód. Filial"] = pd.to_numeric(df["Cód. Filial"], errors="coerce").astype("Int64")
-    df["Documento"] = df["Documento"].map(lambda d: int(d) if str(d).isdigit() and len(str(d)) <= 15 else d)
+    nomes = {int(r.ORG): nome_empresa(r.NOME) for r in orgs_df.itertuples()} if not orgs_df.empty else {}
+    mov = mov.sort_values(["ORG", "FILIAL", "BANCO", "DATA", "NUM_BANCO", "NUM_CONTRAPARTIDA", "CLASSE", "CENTRO_CUSTO", "PROJETO"], kind="stable")
+    org_nome = mov["ORG"].map(lambda c: nomes.get(int(c), str(c)))
+    aba_mov = pd.DataFrame({
+        "Organização": org_nome, "Filial": mov["FILIAL"].astype("Int64"), "Data": mov["DATA"], "Banco": mov["BANCO"],
+        "Documento": mov["DOCUMENTO"], "Cód. Favorecido": mov["COD_FAVORECIDO"].astype("Int64"), "Favorecido": mov["FAVORECIDO"], "Valor": mov["VALOR"],
+        "Natureza": mov["NATUREZA"], "Tipo": mov["TIPO"], "Ação": mov["ACAO"], "Classe": mov["CLASSE"], "Centro de custo": mov["CENTRO_CUSTO"],
+        "Projeto": mov["PROJETO"], "Observação": mov["OBSERVACAO"], "Mercado": mov["MERCADO"], "Parcela": mov["PARCELA"]})
 
     render_cards_row([
-        card_html("Qtd. Baixas", str(len(df)), cor_borda="#8B5CF6"),
-        card_html("Valor Total", "R$ " + _formatar_numero(df["Valor Baixa"].sum()), cor_borda="#2ECC71"),
-        card_html("Bancos", str(df["Banco"].nunique()), cor_borda="#378ADD"),
+        card_html("Qtd. Recebimentos", str(mov["NUM_CONTRAPARTIDA"].nunique()), cor_borda="#8B5CF6"),
+        card_html("Valor Total", "R$ " + _formatar_numero(mov["VALOR"].sum()), cor_borda="#2ECC71"),
+        card_html("Bancos", str(mov["BANCO"].nunique()), cor_borda="#378ADD"),
     ])
 
     st.divider()
-    st.caption(f"{len(df)} baixa(s) encontrada(s).")
-    df_tela = df.copy()
-    df_tela["Data Baixa"] = df_tela["Data Baixa"].dt.strftime("%d/%m/%Y")
-    df_tela["Valor Baixa"] = df_tela["Valor Baixa"].apply(_formatar_numero)
-    df_tela = df_tela.fillna("")
-    render_tabela_html(df_tela, colunas_centralizar=["Documento", "Parcela", "Mercado"])
+    st.caption(f"{len(aba_mov)} linha(s) em {mov['NUM_CONTRAPARTIDA'].nunique()} recebimento(s).")
+    tela = aba_mov.head(_LIMITE_TELA).copy()
+    tela["Data"] = tela["Data"].dt.strftime("%d/%m/%Y")
+    tela["Valor"] = tela["Valor"].apply(_formatar_numero)
+    tela = tela.rename(columns={"Cód. Favorecido": "Cód. Fav."}).fillna("")
+    render_tabela_html(tela, colunas_centralizar=["Filial", "Cód. Fav.", "Natureza", "Tipo", "Mercado", "Parcela"])
+    if len(aba_mov) > _LIMITE_TELA:
+        st.caption(f"A tela mostra as primeiras {_LIMITE_TELA} linhas de {len(aba_mov)}; o Excel traz todas.")
 
-    arquivo = exportar_excel(
-        df, "BAIXAS", colunas_moeda=("Valor Baixa",), colunas_centralizar=("Documento", "Parcela", "Mercado"),
-    )
-    arquivo = _ajustar_aba_baixas(arquivo)
+    # ── Excel: Resumo (do movimento) + Movimento ──
+    resumo_df = (mov.assign(ORGANIZACAO=org_nome)
+                 .groupby(["ORGANIZACAO", "NUM_BANCO", "NUM_CONTRAPARTIDA"], as_index=False, sort=False)
+                 .agg(DATA=("DATA", "first"), BANCO=("NOME_BANCO", "first"), VALOR=("VALOR", "sum"))
+                 .rename(columns={"ORGANIZACAO": "Organização", "DATA": "Data Baixa", "BANCO": "Banco", "VALOR": "Valor Baixa"}))
+    # Excel: Resumo + MOVIMENTO (a aba vem sobre uma pasta vazia, cuja aba padrão é removida)
+    arquivo = _movimento_primeiro(adicionar_aba_movimento(_pasta_vazia(), aba_mov))
     arquivo = adicionar_aba_resumo_recebimentos(
-        arquivo, df, f"Recebimento por Banco - {_periodo(dt_ini, dt_fim)}",
+        arquivo, resumo_df, f"Recebimento por Banco - {_periodo(dt_ini, dt_fim)}",
         organizacoes=" | ".join(o.split(" - ", 1)[1] if " - " in o else o for o in orgs_sel),
     )
     botao_exportar_excel(

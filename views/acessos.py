@@ -11,6 +11,7 @@ import streamlit as st
 
 from config import pdd
 from services import auth_service, clientes_transferencia, permissoes
+from views import inconsistencias_config
 from services.data_service import carregar_lista_clientes
 
 ADMIN = permissoes.GRUPO_ADMIN
@@ -237,6 +238,7 @@ def render(estrutura, cartoes, areas, quem, admins_fixos=(), admin_padrao=False)
     secao_paineis = bool(admin_padrao) and st.session_state.get("_acessos_secao") == "paineis"
     secao_transf = bool(admin_padrao) and st.session_state.get("_acessos_secao") == "transferencia"
     secao_opc = bool(admin_padrao) and st.session_state.get("_acessos_secao") == "opcoes"
+    secao_inc = bool(admin_padrao) and st.session_state.get("_acessos_secao") == "inconsistencias"
     c_esq, c_dir = st.columns([1, 3], gap="large")
 
     with c_esq:
@@ -244,7 +246,7 @@ def render(estrutura, cartoes, areas, quem, admins_fixos=(), admin_padrao=False)
         for n in nomes:
             qtd = len(dados["grupos"][n]["membros"])
             if st.button(f"{n}  ·  {qtd}", key=f"acc_g|{n}", width="stretch",
-                         type="primary" if n == g and not secao_paineis and not secao_transf and not secao_opc else "secondary"):
+                         type="primary" if n == g and not secao_paineis and not secao_transf and not secao_opc and not secao_inc else "secondary"):
                 st.session_state["_acessos_grupo"] = n
                 st.session_state["_acessos_secao"] = None
                 st.session_state.pop("_acc_pn_init", None)
@@ -274,6 +276,10 @@ def render(estrutura, cartoes, areas, quem, admins_fixos=(), admin_padrao=False)
                          type="primary" if secao_transf else "secondary"):
                 st.session_state["_acessos_secao"] = "transferencia"
                 st.rerun()
+            if st.button("❌ Regras das Inconsistências", key="acc_secao_inc", width="stretch",
+                         type="primary" if secao_inc else "secondary"):
+                st.session_state["_acessos_secao"] = "inconsistencias"
+                st.rerun()
             if st.button("⚙️ Opções do relatório", key="acc_secao_opc", width="stretch",
                          type="primary" if secao_opc else "secondary"):
                 st.session_state["_acessos_secao"] = "opcoes"
@@ -285,6 +291,9 @@ def render(estrutura, cartoes, areas, quem, admins_fixos=(), admin_padrao=False)
             return
         if secao_transf:
             _secao_transferencia(quem)
+            return
+        if secao_inc:
+            inconsistencias_config.render(quem)
             return
         if secao_opc:
             _secao_opcoes(quem)

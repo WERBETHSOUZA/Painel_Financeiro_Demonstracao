@@ -23,7 +23,7 @@ _COR_REGRA = {
     "ERRO BAIXA ND A RECEBER": ("#8FBF3F", "rgba(143,191,63,.22)", "#c5e08f"),
 }
 _PALETA_EXTRA = [("#2ECC71", "rgba(46,204,113,.2)", "#8be6b0"), ("#E8724A", "rgba(232,114,74,.25)", "#f5b090"), ("#1BADA6", "rgba(27,173,166,.25)", "#7fdcd7")]
-_GRADE = "150px 150px 190px 175px 110px minmax(200px,1fr) 88px minmax(200px,1fr) 104px 330px 150px"        # larguras fixas: o título de uma coluna nunca cai em cima de outra
+_GRADE = "130px 135px 200px 105px 72px minmax(100px,1fr) 92px 80px minmax(140px,1.3fr) minmax(140px,1.6fr) 130px"        # larguras fixas: o título de uma coluna nunca cai em cima de outra
 
 _gerar_imagem_cached = st.cache_data(show_spinner=False, max_entries=20)(gerar_imagem_inconsistencias)
 
@@ -112,17 +112,34 @@ def _txt(v) -> str:
     return "" if v is None or (not isinstance(v, str) and pd.isna(v)) else str(v)
 
 
+def _celula_situacao(r: dict, ativa: bool) -> str:
+    """Célula Status: Em aberto (vermelho) com os dias desde que o erro foi visto, ou Resolvido (verde) com a data em que o erro sumiu do Mega e os dias que levou."""
+    if not ativa:
+        return ""
+    dias = r.get("DIAS_ABERTO")
+    dias = "" if dias is None or pd.isna(dias) else f" · {int(dias)}d"
+    if r.get("SITUACAO") == "Corrigido":
+        c = pd.Timestamp(r["CORRIGIDO_EM"])
+        return f'<span class="inc-t" style="color:#6fd69a" title="Visto pela primeira vez em {pd.Timestamp(r["PRIMEIRA_VISTA"]):%d/%m/%Y}">Resolvido {c:%d/%m}{dias}</span>'
+    return f'<span class="inc-t" style="color:#f3a3a2" title="Visto pela primeira vez em {pd.Timestamp(r["PRIMEIRA_VISTA"]):%d/%m/%Y}">Em aberto{dias}</span>'
+
+
 def _html_card(df: pd.DataFrame, cores: dict, dt_ini, dt_fim, coluna_cat: str, ocultar: bool = False) -> str:
     """O card escuro: título, contagem e a tabela com rolagem interna."""
     n_sol = df["SOLICITANTE"].nunique() if "SOLICITANTE" in df.columns else 0
     grade = _GRADE
-    largura = 1960
+    largura = 1440                                            # soma das colunas mínimas + espaços (1414 px) com folga: cabe numa tela larga sem rolagem lateral e o corpo da tabela não ganha barra própria
+    com_situacao = "SITUACAO" in df.columns
+    if com_situacao:                                          # coluna Status (Em aberto / Resolvido, automático pelo histórico) antes do Solicitante
+        _g = grade.split(" ")
+        grade = " ".join(_g[:2] + ["150px"] + _g[2:])          # Status logo depois da Origem, antes da Regra
+        largura += 165
     cabeca = ('<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
               '<span style="color:#e0e0e0;font-size:14px;font-weight:600">Inconsistências de lançamento</span>'
-              f'<span style="font-size:11px;color:#8892a4">{len(df)} lançamento(s) · {dt_ini:%d/%m} a {dt_fim:%d/%m} · {n_sol} solicitante(s)</span></div>')
+              f'<span style="font-size:11px;color:#8892a4">{len(df)} lançamento(s)' + (f' · {int((df["SITUACAO"] == "Corrigido").sum())} resolvido(s)' if com_situacao else '') + f' · {dt_ini:%d/%m} a {dt_fim:%d/%m} · {n_sol} solicitante(s)</span></div>')
     topo = (f'<div class="inc-g" style="grid-template-columns:{grade};font-size:11px;color:#8892a4;padding:4px 0;border-bottom:1px solid #2a2a3a">'
-            '<span>Filial</span><span>Origem</span><span>Regra</span><span>Documento</span><span>AP</span><span>Banco</span><span>Data</span><span>Fornecedor</span>'
-            '<span style="text-align:right">Saldo</span><span>Detalhe do erro</span><span>Solicitante</span></div>')
+            '<span>Filial</span><span>Origem</span>' + ('<span>Status</span>' if com_situacao else '') + '<span>Regra</span><span>Documento</span><span>AP</span><span>Banco</span>'
+            '<span style="text-align:right">Saldo</span><span>Data</span><span>Fornecedor</span><span>Detalhe do erro</span><span>Solicitante</span></div>')
     linhas = ""
     for r in df.to_dict("records"):
         etiquetas = "".join(
@@ -144,32 +161,43 @@ def _html_card(df: pd.DataFrame, cores: dict, dt_ini, dt_fim, coluna_cat: str, o
             f"Lançamento {_txt(r.get('NUM_LANCTO'))}",
             obter_obs_inconsistencia(_txt(r.get(coluna_cat))),
         ) if x)
-        linhas += (f'<div class="inc-g inc-r" style="grid-template-columns:{grade}" title="{escape(dica, quote=True)}">'
+        resolvido = com_situacao and r.get("SITUACAO") == "Corrigido"          # resolvido: linha esmaecida
+        linhas += (f'<div class="inc-g inc-r" style="grid-template-columns:{grade}{";opacity:.55" if resolvido else ""}" title="{escape(dica, quote=True)}">'
                    f'<span class="inc-t" style="color:#aab0c0">{escape(_txt(r.get("NOME_FILIAL")))}</span>'
-                   f'<span class="inc-t" style="color:#c9d1e3">{escape(_ORIGEM.get(_txt(r.get("ORIGEM")), _txt(r.get("ORIGEM"))))}</span><span>{etiquetas}</span>'
+                   f'<span class="inc-t" style="color:#c9d1e3">{escape(_ORIGEM.get(_txt(r.get("ORIGEM")), _txt(r.get("ORIGEM"))))}</span>'
+                   + _celula_situacao(r, com_situacao) + f'<span>{etiquetas}</span>'
                    f'<span class="inc-t">{numeracao(r)}</span><span class="inc-t">{numero_ap(r)}</span>'
-                   f'<span class="inc-t" style="color:#c9d1e3">{escape(agente(r, "BANCO"))}</span><span style="color:#8892a4">{data}</span><span class="inc-t" style="color:#aab0c0">{escape(agente(r, "FORNECEDOR"))}</span>'
+                   f'<span class="inc-t" style="color:#c9d1e3">{escape(agente(r, "BANCO"))}</span>'
                    f'<span style="text-align:right;font-variant-numeric:tabular-nums;color:{cor_saldo}">{saldo_txt}</span>'
+                   f'<span style="color:#8892a4">{data}</span><span class="inc-t" style="color:#aab0c0">{escape(agente(r, "FORNECEDOR"))}</span>'
                    f'<span class="inc-t" style="color:#aab0c0">{escape(detalhe_erro(r))}</span>'
                    f'<span class="inc-t" style="color:#8892a4">{escape(_txt(r.get("SOLICITANTE")))}</span>'
                    + '</div>')
     legenda = ('<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#8892a4;margin-top:10px">'
                + "".join(f'<span><span style="color:{c[0]}">■</span> {escape(_nome_curto(k).lower())}</span>' for k, c in cores.items())
                + '<span>passe o mouse na linha: AP, classe, centro de custo e observação</span></div>')
-    css = ("<style>.inc-g{display:grid;gap:12px;align-items:center}.inc-r{font-size:12.5px;padding:6px 0;border-bottom:1px solid #26263a}"
+    css = ("<style>.inc-g{display:grid;gap:10px;align-items:center}.inc-r{font-size:12.5px;padding:6px 0;border-bottom:1px solid #26263a}"
            ".inc-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
            ".inc-et{display:inline-block;border-radius:4px;padding:2px 7px;font-size:10px;font-weight:600;white-space:nowrap;margin-right:4px}</style>")
     return (css + '<div style="background:#1e1e2e;border-radius:12px;border-top:4px solid #E24B4A;box-sizing:border-box;padding:14px 18px;width:100%">'
             f'{cabeca}<div style="overflow-x:auto;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e"><div style="min-width:{largura}px">{topo}'
-            '<div style="max-height:420px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e">'
+            '<div style="max-height:420px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e">'
             f'{linhas}</div></div></div>{legenda}</div>')
 
 
-def render(carregar_erros):
-    """`carregar_erros(data_inicio, data_fim)` busca no banco só o período escolhido (datas DD/MM/AAAA)."""
-    _col_t, _col_at = st.columns([8, 1])
+def render(carregar_erros, abrir_historico=None):
+    """`carregar_erros(data_inicio, data_fim)` busca no banco só o período escolhido (datas DD/MM/AAAA). `abrir_historico` (função) só vem para o
+    administrador padrão: o botão Histórico fica ao lado do Atualizar."""
+    if abrir_historico:
+        _col_t, _col_hist, _col_at = st.columns([7.2, 1.2, 1.2])
+    else:
+        _col_t, _col_at = st.columns([8, 1])
     with _col_t:
         st.title("Inconsistências de Lançamentos")
+    if abrir_historico:
+        with _col_hist:
+            st.markdown("<div style='margin-top:1.05rem'></div>", unsafe_allow_html=True)
+            st.button("Histórico", icon=":material/history:", key="inc_abrir_hist", width="stretch", help="Todos os erros do mês, abertos e corrigidos", on_click=abrir_historico)
     with _col_at:
         st.markdown("<div style='margin-top:1.05rem'></div>", unsafe_allow_html=True)
         # o cache é limpo no clique (callback), sem st.rerun() no meio da tela: parar antes dos filtros da barra lateral faria o Streamlit esquecê-los
@@ -253,6 +281,9 @@ def render(carregar_erros):
 
     # ── Excel e PNG: sempre com todas as colunas e o que está filtrado ─────────────────────────────────────
     df_exib = df_tabela.copy()
+    if "SITUACAO" in df_exib.columns:
+        df_exib["STATUS"] = df_exib["SITUACAO"].map({"Aberto": "Em aberto", "Corrigido": "Resolvido"})
+        df_exib = df_exib.drop(columns=["SITUACAO"]).rename(columns={"CORRIGIDO_EM": "RESOLVIDO_EM"})
     df_exib["Observação"] = df_exib[coluna_cat].apply(obter_obs_inconsistencia)
     arquivo_excel = exportar_excel(df_exib, "LANCAMENTOS_ERRO")
     titulo_png = "Inconsistências de Lançamentos" + titulo_periodo

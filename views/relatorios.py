@@ -47,7 +47,7 @@ def render(df_relatorio: pd.DataFrame, atualizar=None):
             placeholder="Todos os aprovadores",
             help="Só as APs em que o aprovador escolhido é o primeiro do fluxo de aprovação. Vazio = todos.",
         )
-        # Classificação do favorecido (mesma regra do Contas a Pagar: ações 323/182/327 = Produtor). Começa vazio e vazio = todos:
+        # Classificação do favorecido (ações 323/182/327/904 = Produtor). Começa vazio e vazio = todos:
         # o relatório traz tudo, e a escolha só serve para filtrar.
         classificacoes = st.multiselect(
             "Classificação", ["Produtor", "Fornecedor"], key="filtro_rel_classif",

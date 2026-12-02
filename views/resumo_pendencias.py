@@ -797,7 +797,7 @@ def _html_inconsistencias(df: pd.DataFrame, ocultar: bool, ini: datetime.date, f
             'box-sizing:border-box;padding:10px 150px 10px 18px;width:100%}.rpi-e{display:flex;align-items:baseline;gap:8px;flex:0 0 250px}'
             '.rpi-n0{font-size:40px;line-height:1;font-weight:700}.rpi-t{font-size:14px;font-weight:600;color:#e0e0e0}.rpi-s{font-size:11px;color:#8892a4}'
             '.rpi-j{flex:1;min-width:0;overflow:hidden;position:relative}'
-            '.rpi-i{display:grid;grid-template-columns:112px 205px 150px 84px minmax(0,1fr) minmax(0,1fr) 78px minmax(0,1fr) 84px 100px;gap:12px;align-items:center;font-size:13px;height:@LIN@px}'
+            '.rpi-i{display:grid;grid-template-columns:130px 215px 150px 84px minmax(0,1fr) 100px 84px minmax(0,1fr);gap:12px;align-items:center;font-size:13px;height:@LIN@px}'
             '.rpi-h{height:18px;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b7385;border-bottom:1px solid #2a2a3a;margin-bottom:2px}'
             '.rpi-x{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
             '.rpi-et{display:inline-block;border-radius:4px;padding:2px 7px;font-size:10px;font-weight:600;white-space:nowrap}').replace("@LIN@", str(_LIN_INC))
@@ -819,11 +819,9 @@ def _html_inconsistencias(df: pd.DataFrame, ocultar: bool, ini: datetime.date, f
         return (f'<div class="rpi-i" title="{escape(acao, quote=True)}"><span class="rpi-x" style="color:#c9d1e3;font-size:11px">{escape(origem)}</span>'
                 f'<span><span class="rpi-et" style="background:{fundo};color:{cor}">{regra}</span></span>'
                 f'<span class="rpi-x">{numeracao(r)}</span><span class="rpi-x">{numero_ap(r)}</span>'
-                f'<span class="rpi-x" style="color:#aab0c0" title="{escape(acao, quote=True)}">{escape(_detalhe_curto(r))}</span>'
                 f'<span class="rpi-x" style="color:#aab0c0" title="{escape(agente(r, "BANCO"), quote=True)}">{escape(agente(r, "BANCO"))}</span>'
-                f'<span style="color:#8892a4">{pd.Timestamp(r["DATA"]):%d/%m/%Y}</span>'
-                f'<span class="rpi-x" style="color:#aab0c0" title="{escape(agente(r, "FORNECEDOR"), quote=True)}">{escape(agente(r, "FORNECEDOR"))}</span>'
                 f'<span style="text-align:right;color:{"#f3a3a2" if float(r["SALDO"]) < 0 else "#e0e0e0"}">{saldo}</span>'
+                f'<span style="color:#8892a4">{pd.Timestamp(r["DATA"]):%d/%m/%Y}</span>'
                 f'<span class="rpi-x" style="color:#8892a4">{escape(str(r["SOLICITANTE"]))}</span></div>')
     linhas = [linha(r) for r in d.to_dict("records")]
     vistas = min(n, _VISTAS_INC)
@@ -837,7 +835,7 @@ def _html_inconsistencias(df: pd.DataFrame, ocultar: bool, ini: datetime.date, f
             quadros += f"{(k + 1) * f - m:.3f}%{{transform:translateY(-{k * _LIN_INC}px)}}{(k + 1) * f:.3f}%{{transform:translateY(-{(k + 1) * _LIN_INC}px)}}"
         anim = f"@keyframes rpis{{{quadros}}}.rpi-l{{animation:rpis {_SEG_INC * n}s ease-in-out infinite}}.rpi:hover .rpi-l{{animation-play-state:paused}}"
     return (f"<style>{base.replace('@COR@', '#E24B4A')}{anim}</style><div class='rpi'><div class='rpi-e'><b class='rpi-n0' style='color:#ef4444'>{len(df)}</b>{rotulo}</div>"
-            f"<div style='flex:1;min-width:0'><div class='rpi-i rpi-h'><span>Origem</span><span>Erro</span><span>Documento</span><span>AP</span><span>Detalhe do erro</span><span>Banco</span><span>Data</span><span>Fornecedor</span><span style='text-align:right'>Valor</span><span>Solicitante</span></div><div class='rpi-j' style='height:{vistas * _LIN_INC}px'><div class='rpi-l'>{''.join(linhas)}</div></div></div></div>")
+            f"<div style='flex:1;min-width:0'><div class='rpi-i rpi-h'><span>Origem</span><span>Erro</span><span>Documento</span><span>AP</span><span>Banco</span><span style='text-align:right'>Saldo</span><span>Data</span><span>Solicitante</span></div><div class='rpi-j' style='height:{vistas * _LIN_INC}px'><div class='rpi-l'>{''.join(linhas)}</div></div></div></div>")
 
 
 def _card_inconsistencias(ocultar: bool) -> None:

@@ -419,8 +419,8 @@ def render(
         _card_sc("% Inadimplência", f"{pct_inadimplencia:.2f}%".replace(".", ","), cor_borda=cor_inadimplencia),
         "ADIANTAMENTO",
     ]
-    if not _so_externo:   # a gestão documental (SyncProcess) não existe para o Mercado Externo
-        _slots.append(_card_sc("Situação Documental", situacao_cliente.capitalize(), cor_borda=cor_situacao, **fundo_por_cor(cor_situacao)))
+    # a Situação Documental aparece para todos os agentes (MI e ME)
+    _slots.append(_card_sc("Situação Documental", situacao_cliente.capitalize(), cor_borda=cor_situacao, **fundo_por_cor(cor_situacao)))
     _slots.append(_card_status)
     if not _so_externo:   # a regra de desconto e as notas pendentes de validação só existem no Mercado Interno
         _slots.append(card_pendencias([codigo_agente], _card_sc))
@@ -530,9 +530,9 @@ def render(
         {"label": "Adiantamento em Aberto", "valor": valor_adto, "cor": (46, 204, 113)},
         {"label": "Status", "valor": _sit_fat_val.replace("<br>", chr(10)), "cor": (226, 75, 74) if "Bloqueado" in _sit_fat_val else (34, 197, 94)},
     ]
+    _pos_status = len(cards_para_imagem) - 1   # Situação Documental vem antes do Status (todos os agentes)
+    cards_para_imagem.insert(_pos_status, {"label": "Situação Documental", "valor": situacao_cliente.capitalize(), "cor": (99, 102, 241)})
     if not _so_externo:
-        _pos_status = len(cards_para_imagem) - 1   # Situação Documental vem antes do Status (só Mercado Interno)
-        cards_para_imagem.insert(_pos_status, {"label": "Situação Documental", "valor": situacao_cliente.capitalize(), "cor": (99, 102, 241)})
         cards_para_imagem.append({"label": "Regra de Desconto", "valor": _regra_desc, "cor": (139, 92, 246)})
 
     if df_titulos.empty:
