@@ -580,8 +580,10 @@ if not eh_admin:
         else:
             _menu_sem_teste.append(_item)
     paineis = _menu_sem_teste
-# Resumo Pendências: só quem foi incluído no grupo fixo de mesmo nome (tela Acessos) vê o item, até o administrador
-if permissoes.tem_resumo_pendencias(usuario, _dados_perm):
+# Resumo Pendências: o administrador padrão vê por padrão; os demais só se foram incluídos no grupo fixo de mesmo nome (tela Acessos).
+# Está também em Acessos > Painéis: desativado lá, some para todos.
+_ve_resumo = (perfil == "admin" or permissoes.tem_resumo_pendencias(usuario, _dados_perm)) and "Resumo Pendências" not in _desativados
+if _ve_resumo:
     paineis = [("🚨", "Resumo Pendências")] + list(paineis)
 paginas_relatorios_visiveis = {k: v for k, v in paginas_relatorios_visiveis.items() if k not in _desativados}
 st.session_state["_relatorios_visiveis"] = list(paginas_relatorios_visiveis)
@@ -910,7 +912,7 @@ with st.sidebar:
         st.rerun()
 
     painel_ativo_menu = st.session_state["_painel_ativo"] or ""
-    _selo_pendencias = resumo_pendencias.contar_validacao_manual() if permissoes.tem_resumo_pendencias(usuario, _dados_perm) else 0
+    _selo_pendencias = resumo_pendencias.contar_validacao_manual() if _ve_resumo else 0
     st.markdown(_css_icones_menu(_selo_pendencias), unsafe_allow_html=True)
 
     # Página Inicial: primeiro item do menu, para todos; volta à tela do "Olá" (logo e saudação)

@@ -137,7 +137,8 @@ def _secao_paineis(dados, catalogo, quem):
     st.caption(f"{len(desligados)} item(ns) desativado(s)." if desligados else "Nenhum item desativado.")
     st.caption("Todos entram marcados. Desmarcar um item o desativa: ele some do menu e da página de Relatórios para "
                "todos, inclusive para você. Para voltar a vê-lo, marque de novo aqui.")
-    for nome_painel, campos in catalogo:
+    # o Resumo Pendências é um item de menu sozinho (não está dentro de um grupo): entra aqui para poder ser ativado ou desativado
+    for nome_painel, campos in [("Pendências", [("p", "Resumo Pendências", "🚨 Resumo Pendências", None)])] + list(catalogo):
         ativos = sum(1 for _, ch, _, _ in campos if ch not in desligados)
         with st.expander(f"{nome_painel}   ·   {ativos}/{len(campos)} ativos", expanded=ativos < len(campos)):
             area_atual = None
@@ -309,7 +310,7 @@ def render(estrutura, cartoes, areas, quem, admins_fixos=(), admin_padrao=False)
 
         st.subheader(g)
         if g == RESUMO:
-            st.caption(f"{len(rasc['membros'])} usuário(s) · só quem está nesta lista vê o painel Resumo Pendências no menu")
+            st.caption(f"{len(rasc['membros'])} usuário(s) · o administrador padrão vê o painel Resumo Pendências por padrão; os demais só se estiverem nesta lista")
         elif eh_admin_grupo:
             st.caption(f"{len(rasc['membros'])} usuário(s) · acesso total a todos os painéis e relatórios")
         else:
