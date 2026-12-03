@@ -25,7 +25,9 @@ _LIM_LINHAS = 806           # as linhas não passam daqui (acima do rodapé)
 _TOPO_1A = 184              # 1ª linha da conta (depois do "Saldo Anterior")
 _TOPO_DEMAIS = 172          # 1ª linha das páginas seguintes
 _X_CRED, _X_DEB, _X_SALDO = 461, 520, 589   # bordas direitas dos valores
-_COL_ACAO_LARG = 168        # largura da coluna AÇÃO (o texto maior é cortado, como no Mega)
+_X_DOC, _L_DOC = 124, 80    # coluna DOCUMENTO: cabe o número inteiro (até 20 dígitos); mais comprido diminui a letra, sem cortar nem sobrepor, e continua copiável
+_X_ACAO = 208               # a AÇÃO começa depois da coluna DOCUMENTO
+_COL_ACAO_LARG = 205        # largura da coluna AÇÃO (o texto maior é cortado, como no Mega)
 _CINZA_FAIXA = (0.80, 0.80, 0.80)
 
 
@@ -177,7 +179,7 @@ def gerar_pdf_extrato_mega(contas: list, dt_ini, dt_fim, usuario: str = "", comp
             # cabeçalho das colunas
             cv.setLineWidth(1.4)
             cv.line(12, _H - 147, _W - 6, _H - 147)
-            for x, t in ((20, "DATA"), (53, "VENCTO"), (108, "DOCUMENTO"), (177, "AÇÃO")):
+            for x, t in ((20, "DATA"), (53, "VENCTO"), (138, "DOCUMENTO"), (_X_ACAO, "AÇÃO")):
                 txt(x, 156, t, "Times-Bold", 7.2)
             txt(_X_CRED, 156, "CRÉDITO", "Times-Bold", 7.2, dir=True)
             txt(_X_DEB, 156, "DÉBITO", "Times-Bold", 7.2, dir=True)
@@ -193,13 +195,16 @@ def gerar_pdf_extrato_mega(contas: list, dt_ini, dt_fim, usuario: str = "", comp
                     txt(12, top, dado["data"])
                     txt(50, top, dado["vencto"])
                     txt(91, top, dado["tipo"])
-                    txt(124, top, dado["doc"])
-                    txt(177, top, _corta(dado["acao"], "Helvetica", 7, _COL_ACAO_LARG))
+                    tam_doc = 7.0
+                    while tam_doc > 4.5 and stringWidth(dado["doc"], "Helvetica", tam_doc) > _L_DOC:   # documento muito comprido: diminui a letra (nunca corta)
+                        tam_doc -= 0.25
+                    txt(_X_DOC, top, dado["doc"], "Helvetica", tam_doc)
+                    txt(_X_ACAO, top, _corta(dado["acao"], "Helvetica", 7, _COL_ACAO_LARG))
                     txt(_X_CRED, top, _fmt(dado["cred"]), dir=True)
                     txt(_X_DEB, top, _fmt(dado["deb"]), dir=True)
                     txt(_X_SALDO, top, _fmt(dado["saldo"]), "Times-Roman", 7, dir=True)
-                    txt(176, top + 9.5, "Complemento:", "Helvetica-Bold", 7)
-                    txt(227, top + 9.5, _corta(dado["compl"], "Helvetica", 7, _COL_ACAO_LARG - 10), "Helvetica", 7)
+                    txt(_X_ACAO - 1, top + 9.5, "Complemento:", "Helvetica-Bold", 7)
+                    txt(_X_ACAO + 50, top + 9.5, _corta(dado["compl"], "Helvetica", 7, _COL_ACAO_LARG - 55), "Helvetica", 7)
                 elif tipo == "dia":
                     txt(380, top, f"Total do Dia {dado['data']} :", "Times-Bold", 8.5, dir=True)
                     txt(_X_CRED, top, _fmt(dado["cred"]), "Times-Bold", 8, dir=True)

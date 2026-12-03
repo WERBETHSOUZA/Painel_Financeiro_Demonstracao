@@ -27,7 +27,7 @@ from utils.exporters import exportar_excel_abas_recebimentos
 
 from services.data_service import (carregar_controles_abertos_mi, carregar_grupo_credito_geral, carregar_grupo_credito_saldo_agente,
                                    carregar_lista_clientes, carregar_notas_pendentes_validacao, carregar_recebido_periodo_mi,
-                                   carregar_pedidos_em_validacao, carregar_recebimento_hoje_mi, carregar_tratativas_pendentes)
+                                   carregar_pedidos_em_validacao, carregar_recebimento_hoje_mi, carregar_tratativas_pendentes, carregar_aplicacoes_reclamacoes)
 from utils.pendencias import _GRAVIDADE, ESTADO_ROTULO, rotulo_estado, _ha_dias, _quando, colunas_documentos, dica_documento, notas_pendentes_todas, url_busca_controles, url_controle_venda
 from views.contas_receber import formatar_moeda
 from views.relatorio_boleto_nao_gerado import _status_boleto
@@ -429,9 +429,46 @@ def _html_para_desbloquear(df) -> str:
             f'<div style="max-height:156px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e">{linhas}</div></div></div>{rodape}</div>')   # largura mínima + rolagem lateral em tela pequena
 
 
-def _situacao_reclamacao(r, saldo_nf, hoje: pd.Timestamp):
+def _aplicado_mega(r, mega):
+    """Confere no Mega se a tratativa aprovada já foi lançada. Desconto: ação 948 com o documento da NF da venda (só lançamentos a partir do registro da reclamação, para não
+    contar o desconto contratual de antes). Devolução: ação 305 com o documento da NF de devolução e/ou ação 982 (baixa do adiantamento de cliente, lado crédito) com o
+    documento da NF da venda; se nada baixou o título, a ação 363 (adiantamento por devolução) com o mesmo valor: com saldo = adiantamento em aberto, sem saldo = já utilizado.
+    Devolve None quando não dá para conferir (consulta indisponível, sem valor ou sem aprovação); senão um dict com estado (aplicada, parcial, adto_aberto, nada) e texto."""
+    if mega is None or pd.isna(r.TIPO) or pd.isna(r.VALOR) or pd.isna(r.APROVADA) or pd.isna(r.COD_CLIENTE):
+        return None
+    cli, valor, tipo = int(float(r.COD_CLIENTE)), float(r.VALOR), int(r.TIPO)
+    limpa = lambda v: "" if v is None or (not isinstance(v, str) and pd.isna(v)) else (str(v)[:-2] if str(v).endswith(".0") else str(v)).strip()
+    nf, nfd = limpa(r.NF), limpa(getattr(r, "NF_DEVOLUCAO", None))
+    reg = pd.Timestamp(r.REGISTRO).normalize() if pd.notna(r.REGISTRO) else None
+    m = mega[mega["COD_CLIENTE"] == cli]
+    if tipo == 2:
+        x = m[(m["ACAO"] == 948) & (m["DOCUMENTO"] == nf)]
+    else:
+        x = pd.concat([m[(m["ACAO"] == 305) & (m["DOCUMENTO"] == nfd)] if nfd else m.iloc[0:0], m[(m["ACAO"] == 982) & (m["DOCUMENTO"] == nf)]])
+    if reg is not None and tipo == 2:
+        x = x[x["DATA"] >= reg]
+    elif reg is not None and tipo == 3:                                 # a 982 é da NF da venda: vale a partir do registro; a 305 tem o documento da devolução, que já é só desta
+        x = x[(x["ACAO"] == 305) | (x["DATA"] >= reg)]
+    aplicado = float(x["VALOR"].sum()) if len(x) else 0.0
+    onde = "; ".join(f"{int(a)} em {g['DATA'].min():%d/%m}" for a, g in x.groupby("ACAO")) if len(x) else ""
+    if aplicado >= valor - 0.01:
+        return {"estado": "aplicada", "texto": f"Aplicada no Mega · {onde} · {formatar_moeda(aplicado)}"}
+    if aplicado > 0.005:
+        return {"estado": "parcial", "texto": f"Parcial · {onde} · {formatar_moeda(aplicado)} de {formatar_moeda(valor)}"}
+    if tipo == 3:
+        adt = m[(m["ACAO"] == 363) & ((m["VALOR"] - valor).abs() < 0.01)]
+        if len(adt):
+            aberto = adt[adt["SALDO"].fillna(0) > 0.005]
+            if len(aberto):
+                return {"estado": "adto_aberto", "texto": f"Adiantamento em aberto · 363 em {aberto['DATA'].min():%d/%m} · falta a 982"}
+            return {"estado": "aplicada", "texto": f"Adiantamento por devolução utilizado · 363 em {adt['DATA'].min():%d/%m} · {formatar_moeda(valor)}"}
+    return {"estado": "nada", "texto": "Nada lançado no Mega"}
+
+
+def _situacao_reclamacao(r, saldo_nf, hoje: pd.Timestamp, ap: dict | None = None):
     """Etapa em que a reclamação está (Reclamação > Qualidade > Tratativa e Execução > Aprovação). Devolve (ordem na tabela, texto, cor, detalhe). Situações: Qualidade pendente/recusada, Tratativa pendente, Aprovação pendente, Aprovada (desconto ou devolução a aplicar) e Concluída.
-    Concluída = NF com saldo zerado, em qualquer etapa (não há mais desconto nem devolução pendente na NF, ex.: a devolução já foi lançada no Mega)."""
+    Concluída = o desconto ou a devolução já está aplicado no Mega (`ap`, de `_aplicado_mega`) ou, sem essa conferência, a NF tem saldo zerado. O saldo que sobra na NF é o
+    contas a receber normal e não mantém a reclamação em andamento."""
     def dias_desde(ts):
         return max((hoje - pd.Timestamp(ts).normalize()).days, 0)
 
@@ -443,6 +480,9 @@ def _situacao_reclamacao(r, saldo_nf, hoje: pd.Timestamp):
     juntar = lambda *x: " · ".join(i for i in x if i)
     if pd.notna(r.PROCEDE) and int(r.PROCEDE) == 0:
         return 4, "Qualidade recusada", "#f3a3a2", juntar(reg.capitalize())
+    apr = f"aprovada {pd.Timestamp(r.APROVADA):%d/%m %H:%M}" if pd.notna(r.APROVADA) else ""
+    if ap and ap["estado"] == "aplicada":
+        return 5, "Concluída", "#6fd69a", juntar(ap["texto"], apr)
     if saldo_nf is not None and abs(saldo_nf) < 0.005:          # NF zerada = sem desconto nem devolução pendente: concluída, em qualquer etapa
         vinc = ("Devolução vinculada" if int(r.TIPO) == 3 else "Desconto vinculado") if pd.notna(r.TIPO) else "NF sem saldo em aberto"
         return 5, "Concluída", "#6fd69a", juntar(vinc, f"aprovada {pd.Timestamp(r.APROVADA):%d/%m %H:%M}" if pd.notna(r.APROVADA) else "", reg)
@@ -453,8 +493,14 @@ def _situacao_reclamacao(r, saldo_nf, hoje: pd.Timestamp):
     if pd.isna(r.APROVADA):
         dias = dias_desde(r.DEFINIDA) if pd.notna(r.DEFINIDA) else 0
         return 0, "Aprovação pendente", "#f3a3a2" if dias >= 7 else "#f5c070", juntar(ha(r.DEFINIDA) if pd.notna(r.DEFINIDA) else "", reg)
-    a_incluir = "Devolução a aplicar" if int(r.TIPO) == 3 else "Desconto a aplicar"          # aprovada, e a NF ainda tem saldo: falta aplicar o desconto ou a devolução
-    return 3, "Aprovada", "#f5c070", juntar(a_incluir, f"aprovada {pd.Timestamp(r.APROVADA):%d/%m %H:%M}", reg)
+    if ap:                                                        # conferido no Mega: parcial, adiantamento em aberto ou nada lançado
+        if ap["estado"] == "parcial":
+            return 3, "Aprovada", "#7aa2f7", juntar(ap["texto"], apr)
+        if ap["estado"] == "adto_aberto":
+            return 3, "Aprovada", "#f5c070", juntar(ap["texto"], apr)
+        return 3, "A aplicar", "#f5b090", juntar(ap["texto"], apr, reg)
+    a_incluir = "Devolução a aplicar" if int(r.TIPO) == 3 else "Desconto a aplicar"          # sem conferência no Mega: aprovada, falta aplicar o desconto ou a devolução
+    return 3, "Aprovada", "#f5c070", juntar(a_incluir, apr, reg)
 
 
 def _html_reclamacoes_pendentes(df, cliente: str | None, nomes: dict, df_cr: pd.DataFrame | None = None, sem_valores: bool = False) -> str:
@@ -476,10 +522,14 @@ def _html_reclamacoes_pendentes(df, cliente: str | None, nomes: dict, df_cr: pd.
                             _CLI=pd.to_numeric(df_cr["COD_CLIENTE"], errors="coerce").astype("Int64").astype(str))
         saldo = base.groupby(["_NF", "_CLI"])["SALDO_EM_ABERTO"].sum().to_dict()
     hoje = pd.Timestamp.today().normalize()
+    # confere no Mega o que já foi lançado (948, 305, 982 e 363) das reclamações aprovadas; sem a conferência (banco fora), a situação cai na regra do saldo da NF
+    _ap = d[d["TIPO"].notna() & d["APROVADA"].notna()]
+    _docs = [str(x)[:-2] if str(x).endswith(".0") else str(x) for x in list(_ap["NF"]) + list(_ap.get("NF_DEVOLUCAO", pd.Series(dtype=object))) if pd.notna(x)]
+    mega = carregar_aplicacoes_reclamacoes(tuple(sorted(set(_ap["COD"]) - {""})), tuple(sorted(set(_docs)))) if len(_ap) else None
     itens = []
     for r in d.itertuples(index=False):
         sd = float(saldo.get((str(r.NF or "").strip(), r.COD), 0) or 0) if df_cr is not None else None
-        ordem, texto, cor, detalhe = _situacao_reclamacao(r, sd, hoje)
+        ordem, texto, cor, detalhe = _situacao_reclamacao(r, sd, hoje, _aplicado_mega(r, mega))
         if ordem == 5 and pd.isna(r.APROVADA) and pd.notna(r.REGISTRO) and (hoje - pd.Timestamp(r.REGISTRO).normalize()).days > 30:
             continue                                            # concluída sem tratativa (NF zerada) e registrada há mais de 30 dias: já não interessa
         chave = {0: pd.Timestamp(r.DEFINIDA) if pd.notna(r.DEFINIDA) else hoje,                      # aprovação pendente: a mais antiga na frente

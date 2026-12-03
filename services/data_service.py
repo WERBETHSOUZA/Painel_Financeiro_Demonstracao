@@ -239,12 +239,12 @@ def carregar_tratativas_pendentes():
     nt = pd.NaT
     def linha(cod, ctrl, nf, reg, proc, qual, tipo, valor, aprov, defin, aprovada, rec):
         return {"COD_CLIENTE": cod, "CONTROLE": ctrl, "NF": nf, "REGISTRO": hoje - d(days=reg), "PROCEDE": proc,
-                "QUALIDADE_CONCLUIDA": nt if qual is None else hoje - d(days=qual), "TIPO": tipo, "NF_DEVOLUCAO": None, "VALOR": valor,
+                "QUALIDADE_CONCLUIDA": nt if qual is None else hoje - d(days=qual), "TIPO": tipo, "NF_DEVOLUCAO": (str(700000 + int(nf)) if tipo == 3 else None), "VALOR": valor,
                 "TOTAL_NF": round((valor or 3000.0) * 1.8 + 1000, 2), "APROVACAO": aprov, "DEFINIDA": nt if defin is None else hoje - d(days=defin),
                 "APROVADA": nt if aprovada is None else hoje - d(days=aprovada), "RECLAMACAO": rec}
     df = pd.DataFrame([
-        linha(1001, "CTV-2026-000762", "48001", 27, 1, 27, 3, 9900.0, 681, 26, None, 221),
-        linha(1001, "CTV-2026-003322", "48007", 13, 1, 12, 3, 7238.0, 861, 7, None, 243),
+        linha(1001, "CTV-2026-000762", "48001", 27, 1, 27, 3, 9900.0, 681, 26, 1, 221),
+        linha(1001, "CTV-2026-003322", "48007", 13, 1, 12, 3, 7238.0, 861, 7, 2, 243),
         linha(1105, "CTV-2026-003347", "48020", 8, 1, 1, 2, 2200.0, 901, 0, None, 281),
         linha(1103, "CTV-2026-003354", "48031", 7, 1, 5, None, None, None, None, None, 283),
         linha(1104, "CTV-2026-003360", "48044", 3, 1, 1, None, None, None, None, None, 284),
@@ -662,3 +662,25 @@ def buscar_agentes(texto: str) -> pd.DataFrame:
     if not texto:
         return todos.iloc[0:0]
     return todos[todos["COD_AGENTE"].astype(str).eq(texto) | todos["NOME_AGENTE"].str.upper().str.contains(texto, regex=False)].reset_index(drop=True)
+
+
+@st.cache_data(show_spinner=False)
+def carregar_aplicacoes_reclamacoes(clientes: tuple, docs: tuple):
+    """Lançamentos inventados no Mega das reclamações aprovadas (ACAO, COD_CLIENTE, DOCUMENTO, DATA, VALOR, SALDO): a maioria já aplicada (948 no desconto, 305 na devolução),
+    uma devolução como adiantamento em aberto (363) e uma sem nada lançado, para a tabela mostrar todos os estados."""
+    t = carregar_tratativas_pendentes()
+    linhas = []
+    if t is not None and len(t):
+        ap = t[t["TIPO"].notna() & t["APROVADA"].notna() & t["VALOR"].notna()].reset_index(drop=True)
+        for i, r in enumerate(ap.itertuples(index=False)):
+            cli, valor, dt = int(r.COD_CLIENTE), float(r.VALOR), pd.Timestamp(r.APROVADA).normalize() - pd.Timedelta(days=1)
+            nf = str(r.NF)
+            if nf == "48001":
+                continue                                                  # sem nada lançado: aparece "A aplicar"
+            if nf == "48007":
+                linhas.append((363, cli, "520001", dt, valor, valor))     # devolução lançada como adiantamento, ainda em aberto
+            elif int(r.TIPO) == 2:
+                linhas.append((948, cli, nf, dt, valor, None))
+            else:
+                linhas.append((305, cli, str(r.NF_DEVOLUCAO), dt, valor, None))
+    return pd.DataFrame(linhas, columns=["ACAO", "COD_CLIENTE", "DOCUMENTO", "DATA", "VALOR", "SALDO"])
