@@ -559,6 +559,11 @@ def render(
     _ADTO = object()   # no lugar do card de adiantamento, que leva o botão de atualizar por cima
     _PERF = object()   # no lugar do card de perfil de pagamento, que leva o botão Total | ano corrente por cima
     # Período do perfil de pagamento (botão do card): padrão = ano corrente ("ano"); None = Total. Vale para o card, o banner e a imagem.
+    # A cada cliente/grupo novo (ou ao entrar na tela) o botão volta para o ano corrente.
+    _sel_perfil = tuple(codigos_str)
+    if st.session_state.get("fcg_perfil_sel") != _sel_perfil:
+        st.session_state["fcg_perfil_sel"] = _sel_perfil
+        st.session_state["fcg_perfil_per"] = "ano"
     _per_perfil = None if st.session_state.get("fcg_perfil_per", "ano") == "Total" else "ano"
     _grupo_limite = [
         _card_num("Limite Total", _formatar_moeda(limite_total),
