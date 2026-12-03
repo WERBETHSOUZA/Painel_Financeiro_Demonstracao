@@ -36,6 +36,19 @@ REGRAS_STATUS_BOLETO = [
     ("LIBERADO", "C6EFCE", "006100"),   # verde
     ("BLOQUEADO", "BDD7EE", "1F4E78"),  # azul
 ]
+# Reclamações em andamento (Resumo Pendências): as mesmas cores da tela, só na fonte (fundo None = sem preenchimento), em tom escuro para ler no fundo branco.
+# As regras mais específicas vêm primeiro (a "Aprovada (parcial)" antes da "Aprovada").
+REGRAS_STATUS_RECLAMACAO = [
+    ("Concluída", None, "00B050"),                    # verde
+    ("A aplicar", None, "ED7D31"),                    # laranja
+    ("Aprovada (parcial)", None, "2F75B5"),           # azul
+    ("Aprovada", None, "BF8F00"),                     # amarelo
+    ("Aprovação pendente (7+", None, "FF0000"),       # vermelho (7 dias ou mais)
+    ("Aprovação pendente", None, "BF8F00"),
+    ("Tratativa pendente", None, "BF8F00"),
+    ("Qualidade pendente", None, "BF8F00"),
+    ("Qualidade recusada", None, "FF0000"),
+]
 
 
 @st.cache_data(show_spinner=False, max_entries=100)
@@ -167,8 +180,8 @@ def exportar_excel(df: pd.DataFrame, nome_aba: str = "RELATORIO", colunas_situac
                         faixa,
                         FormulaRule(
                             formula=[f'EXACT(LEFT({letra}2,{len(texto)}),"{texto}")'],
-                            fill=PatternFill(start_color=fundo, end_color=fundo, fill_type="solid"),
-                            font=Font(color=fonte),
+                            fill=PatternFill(fill_type=None) if fundo is None else PatternFill(start_color=fundo, end_color=fundo, fill_type="solid"),
+                            font=Font(color=fonte, bold=fundo is None),
                         ),
                     )
 
