@@ -86,9 +86,9 @@ def _prepara_conta(conta: dict) -> dict:
     return {**conta, "itens": itens, "tot_cred": tot_cred, "tot_deb": tot_deb, "saldo_final": saldo}
 
 
-def _paginar(conta: dict) -> list:
+def _paginar(conta: dict, topo_1a: float = _TOPO_1A) -> list:
     """Distribui os itens da conta em páginas: devolve [[(item, topo_y), ...], ...]. A 1ª página reserva o "Saldo Anterior"."""
-    paginas, atual, y = [], [], _TOPO_1A
+    paginas, atual, y = [], [], topo_1a
     for tipo, dado in conta["itens"]:
         if tipo == "linha":
             if y + _ALT_LINHA > _LIM_LINHAS:
@@ -110,12 +110,15 @@ def _paginar(conta: dict) -> list:
     return paginas
 
 
-def gerar_pdf_extrato_mega(contas: list, dt_ini, dt_fim, usuario: str = "", computador: str = "", agora: datetime | None = None) -> bytes:
+_DY_RESUMO = 41             # espaço que o bloco de resumo ocupa no topo da 1ª página (empurra o cabeçalho das colunas e as linhas)
+
+
+def gerar_pdf_extrato_mega(contas: list, dt_ini, dt_fim, usuario: str = "", computador: str = "", agora: datetime | None = None, com_resumo: bool = False) -> bytes:
     """`contas`: lista de dicts com `lancamentos` (DataFrame da consulta, só as linhas LANCAMENTO: DATA_DOCUMENTO, DATA_PRORROGADA, TIPO_DOCUMENTO, DOCUMENTO, ACAO,
     HISTORICO, VALOR [positivo = crédito], NUM_LANCAMENTO), `saldo_anterior`, `titulo` ("0000031 - NOME DA EMPRESA"), `banco`, `agencia`, `numero_conta`, `nome_conta` (nome fantasia da conta; aparece na linha "Banco:", e o nome do banco vai para a 3ª linha da faixa cinza) e `cod_conta`."""
     agora = agora or datetime.now()
     preparadas = [_prepara_conta(c) for c in contas]
-    paginadas = [(c, _paginar(c)) for c in preparadas]
+    paginadas = [(c, _paginar(c, _TOPO_1A + (_DY_RESUMO if com_resumo and c.get("resumo") else 0))) for c in preparadas]
     total_paginas = sum(len(p) for _, p in paginadas) or 1
 
     buf = BytesIO()
@@ -153,12 +156,21 @@ def gerar_pdf_extrato_mega(contas: list, dt_ini, dt_fim, usuario: str = "", comp
             # filtros
             cv.setStrokeColorRGB(0, 0, 0)
             cv.setLineWidth(0.6)
-            cv.roundRect(20, _H - 121, 349, 18, 3, stroke=1, fill=0)
+            cc = (conta.get("resumo") or {}).get("conta_contabil") if com_resumo else None       # relatório com resumo: a conta contábil entra na mesma caixa dos Filtros
+            cv.roundRect(20, _H - 121, 550 if cc else 349, 18, 3, stroke=1, fill=0)
             txt(24, 105, "Filtros:", "Helvetica-Bold", 9)
             txt(72, 105, "Emissão:", "Helvetica-Bold", 9)
             txt(112, 105, f" {_data(dt_ini)} a {_data(dt_fim)}", "Helvetica", 9)
             txt(268, 105, "Conta:", "Helvetica-Bold", 9)
             txt(297, 105, f" {conta['cod_conta']} a {conta['cod_conta']}", "Helvetica", 9)
+            if cc:
+                cod_cc, red_cc = (cc.split("|") + ["", ""])[:2]
+                x = 378
+                for rot, val in (("Conta Contábil:", _limpo(cod_cc)), ("Reduzido:", _limpo(red_cc))):
+                    txt(x, 105, rot, "Helvetica-Bold", 8)
+                    x += stringWidth(rot, "Helvetica-Bold", 8) + 3
+                    txt(x, 105, val, "Helvetica", 8)
+                    x += stringWidth(val, "Helvetica", 8) + 9
             # banco / agência / conta
             txt(35, 122, "Banco:", "Times-Bold", 8.2)
             nome_linha = _limpo(conta.get("nome_conta") or conta.get("banco") or "")           # nome fantasia da conta (AGN_ST_FANTASIA) na linha "Banco:"
@@ -170,25 +182,50 @@ def gerar_pdf_extrato_mega(contas: list, dt_ini, dt_fim, usuario: str = "", comp
             txt(322, 124, str(conta.get("agencia") or ""), "Helvetica", 8)
             txt(397, 122, "Conta:", "Times-Bold", 8.2)
             txt(422, 124, str(conta.get("numero_conta") or ""), "Helvetica", 8)
-            txt(47, 134, "De:", "Times-Bold", 8.2)
-            txt(66, 137, _data(dt_ini), "Helvetica", 8)
-            txt(114, 134, "a", "Times-Bold", 8.2)
-            txt(126, 137, _data(dt_fim), "Helvetica", 8)
-            txt(359, 134, "Código da Conta:", "Times-Bold", 8.2)
-            txt(425, 135, str(conta["cod_conta"]), "Helvetica", 8)
+            if not (com_resumo and conta.get("resumo")):           # no relatório com resumo a linha "De / Código da Conta" sai: repete o período e a conta dos Filtros
+                txt(47, 134, "De:", "Times-Bold", 8.2)
+                txt(66, 137, _data(dt_ini), "Helvetica", 8)
+                txt(114, 134, "a", "Times-Bold", 8.2)
+                txt(126, 137, _data(dt_fim), "Helvetica", 8)
+                txt(359, 134, "Código da Conta:", "Times-Bold", 8.2)
+                txt(425, 135, str(conta["cod_conta"]), "Helvetica", 8)
+            # resumo da conta (só na 1ª página, entre o "De / Código da Conta" e o cabeçalho das colunas)
+            dy = 0
+            if com_resumo and conta.get("resumo") and i_pag == 0:
+                dy = _DY_RESUMO
+                rs = conta["resumo"]
+                x0, larg, alt1, alt2, topo_r = 12, _W - 18, 18, 26, 138
+                cel = [("SALDO ANTERIOR", rs["saldo_anterior"], None), ("RENDIMENTOS", rs["rendimentos"], None), ("APLICAÇÕES", rs["aplicacoes"], None),
+                       ("SALDO FINAL", rs["saldo_final"], None), ("TOTAL IOF / IR", rs["iof"] + rs["irrf"], f"IOF {_fmt(rs['iof'])} - IRRF {_fmt(rs['irrf'])}"),
+                       ("RESGATES", rs["resgates"], None)]
+                lc = larg / 3
+                cv.setLineWidth(0.6)
+                cv.setStrokeColorRGB(0, 0, 0)
+                for k, (rot, val, sub) in enumerate(cel):
+                    col, lin = k % 3, k // 3
+                    x = x0 + col * lc
+                    top = topo_r + (0 if lin == 0 else alt1)
+                    h = alt1 if lin == 0 else alt2
+                    cv.setFillColorRGB(*_CINZA_FAIXA)
+                    cv.rect(x, _H - top - h, lc, h, stroke=1, fill=1)
+                    txt(x + 6, top + 5, rot, "Helvetica-Bold", 7.6)
+                    txt(x + lc - 6, top + 4.6, _fmt(val), "Times-Bold", 8.6, dir=True)
+                    if sub:
+                        txt(x + 6, top + 15.5, sub, "Helvetica", 6.6)
             # cabeçalho das colunas
+            cv.setStrokeColorRGB(0, 0, 0)
             cv.setLineWidth(1.4)
-            cv.line(12, _H - 147, _W - 6, _H - 147)
+            cv.line(12, _H - 147 - dy, _W - 6, _H - 147 - dy)
             for x, t in ((20, "DATA"), (53, "VENCTO"), (138, "DOCUMENTO"), (_X_ACAO, "AÇÃO")):
-                txt(x, 156, t, "Times-Bold", 7.2)
-            txt(_X_CRED, 156, "CRÉDITO", "Times-Bold", 7.2, dir=True)
-            txt(_X_DEB, 156, "DÉBITO", "Times-Bold", 7.2, dir=True)
-            txt(_X_SALDO, 156, "SALDO", "Times-Bold", 7.2, dir=True)
+                txt(x, 156 + dy, t, "Times-Bold", 7.2)
+            txt(_X_CRED, 156 + dy, "CRÉDITO", "Times-Bold", 7.2, dir=True)
+            txt(_X_DEB, 156 + dy, "DÉBITO", "Times-Bold", 7.2, dir=True)
+            txt(_X_SALDO, 156 + dy, "SALDO", "Times-Bold", 7.2, dir=True)
             cv.setLineWidth(0.8)
-            cv.line(12, _H - 168, _W - 6, _H - 168)
+            cv.line(12, _H - 168 - dy, _W - 6, _H - 168 - dy)
             if i_pag == 0:
-                txt(_X_CRED + 18, 171, "Saldo Anterior:", "Times-Bold", 8.2, dir=True)
-                txt(_X_SALDO + 1, 171, _fmt(conta.get("saldo_anterior")), "Times-Bold", 8, dir=True)
+                txt(_X_CRED + 18, 171 + dy, "Saldo Anterior:", "Times-Bold", 8.2, dir=True)
+                txt(_X_SALDO + 1, 171 + dy, _fmt(conta.get("saldo_anterior")), "Times-Bold", 8, dir=True)
             # itens
             for (tipo, dado), top in itens:
                 if tipo == "linha":

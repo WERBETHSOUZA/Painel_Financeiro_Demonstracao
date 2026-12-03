@@ -990,7 +990,7 @@ def render(df_cr: pd.DataFrame, documental: bool = False, df_grupo_agentes=None,
             notas = _sem_controle_repetido(notas, pedidos).assign(GERADA=pd.NaT)
             notas = notas.assign(ROTULO="NF " + notas["NF"].astype(str))
             if pedidos is not None and not pedidos.empty:
-                notas = pd.concat([notas, pedidos], ignore_index=True)
+                notas = pd.concat([pedidos, notas], ignore_index=True)      # pedidos (PV) primeiro na lista, antes das notas
         cards = [] if documental else [_card_descontos(df_cr), _card_boletos(df_cr), _card_notas(notas), _card_esperado_recebido(df_cr, ocultar)]
     if not documental:
         _desenhar_cards(cards, df_cr)
