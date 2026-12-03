@@ -20,7 +20,7 @@ from services.data_service import (
     carregar_adiantamento_saldo_agente, carregar_variacao_cambial_me,
 )
 from components import rodape_lateral
-from views import inconsistencias, inconsistencias_historico, relatorios, contas_receber, relatorio_contas_apagar, grupo_credito, situacao_cliente, boletos_dda, adiantamentos, contas_receber_painel, relatorio_contas_receber, relatorio_contas_receber_mi, relatorio_fretes_mot_matriz_filial, faturamento_cliente_grupo, relatorio_desconto_financeiro_pendente, relatorio_descontos_operacionais_mi, relatorio_recebimentos, relatorio_boleto_nao_gerado, relatorio_grupos_credito, relatorio_variacao_cambial_me, acessos, faturamento_estado, visao_geral_comercial, resumo_pendencias, pendencias_conciliacao, movimento_financeiro
+from views import inconsistencias, inconsistencias_historico, relatorios, contas_receber, relatorio_contas_apagar, grupo_credito, situacao_cliente, boletos_dda, adiantamentos, contas_receber_painel, relatorio_contas_receber, relatorio_contas_receber_mi, relatorio_fretes_mot_matriz_filial, faturamento_cliente_grupo, relatorio_desconto_financeiro_pendente, relatorio_descontos_operacionais_mi, relatorio_recebimentos, relatorio_boleto_nao_gerado, relatorio_movimentacao_financeira, relatorio_grupos_credito, relatorio_variacao_cambial_me, acessos, faturamento_estado, visao_geral_comercial, resumo_pendencias, pendencias_conciliacao, movimento_financeiro
 
 
 def _pagina_aprovadores():
@@ -421,6 +421,7 @@ ROTULOS_MENU = {
     "Financeiro > Mercado Externo": "Contas a Receber - ME",
     "Financeiro > Visão Geral MI-ME": "Contas a Receber - Visão Geral",
     "Tesouraria > Inconsistências": "Inconsistências de Lançamento",
+    "Tesouraria > Extratos Bancários": "Extrato de Movimentação Bancária",
     "Tesouraria > Recebimento por Banco": "Recebimentos por Banco",
     "Comercial > Visão Geral Comercial": "Visão Geral Comercial - MI",
     "Comercial > Pendências Gestão Documental": "Pendências Gestão Documental",
@@ -521,6 +522,7 @@ PAINEIS_ADMIN = [
         ("🌎", "Mercado Externo"),
     ]),
     ("🏛️", "Tesouraria", [
+        ("🏦", "Extratos Bancários"),
         ("🧾", "Pendências de Conciliação"),
         ("📒", "Movimento Financeiro"),
         ("❌", "Inconsistências"),
@@ -543,6 +545,7 @@ PAINEIS_ANALISTA = [
         ("🌎", "Mercado Externo"),
     ]),
     ("🏛️", "Tesouraria", [
+        ("🏦", "Extratos Bancários"),
         ("🧾", "Pendências de Conciliação"),
         ("📒", "Movimento Financeiro"),
         ("❌", "Inconsistências"),
@@ -1183,6 +1186,9 @@ with st.container():
 
     elif painel_atual == "Tesouraria > Movimento Financeiro":
         movimento_financeiro.render(carregar_movimento_financeiro, carregar_organizacoes_movimento)       # período e organização escolhidos na tela; só eles vão ao banco
+
+    elif painel_atual == "Tesouraria > Extratos Bancários":
+        relatorio_movimentacao_financeira.render()
 
     elif painel_atual == "Tesouraria > Recebimento por Banco":
         relatorio_recebimentos.render()

@@ -115,7 +115,7 @@ projeto/
     ├── resumo_pendencias.py            # Painel — Resumo Pendências (só quantidades; grupo fixo na tela Acessos)
     ├── acessos.py                      # Tela Admin — Acessos por grupo
     ├── relatorio_contas_receber_mi.py  # Relatório — Contas a Receber - MI
-    ├── relatorio_movimentacao_financeira.py # Tesouraria — Extratos Bancários  [fora da demonstração]
+    ├── relatorio_movimentacao_financeira.py # Tesouraria — Extratos Bancários  [na demo: dados fictícios]
     ├── resumo_contas_receber_mi.py     # Contas a Receber MI — visão Resumo (recebimentos por mês, PMR, comparação com o ano anterior)
     ├── relatorio_boleto_nao_gerado.py  # Relatório — Boletos a Gerar - MI
     ├── relatorio_desconto_financeiro_pendente.py # Relatório — Descontos Contratuais Pendentes - MI
@@ -198,7 +198,7 @@ Exibe os lançamentos do Contas a Pagar e do Movimento Financeiro que quebram al
 
 ### 🏛️ Tesouraria
 
-- **Extratos Bancários:** *(fora da demonstração: depende de acesso direto ao banco)*
+- **Extratos Bancários:** extrato de movimentação financeira bancária por conta, substituindo o relatório do Crystal Reports. Saldo inicial/final vem de `FIN_SALDOAGENTE` (mesma fonte do relatório do Mega); contas com saldo inicial negativo (cheques pendentes) saem zeradas, com o ajuste aplicado a todos os saldos da conta. O relatório acompanha o filtro (regera ao mudar o período) e exporta em **PDF** e **Excel**.
 - **Recebimento por Banco:** recebimentos agrupados por banco.
 - **Saldos Bancários:** *(fora da demonstração)*
 

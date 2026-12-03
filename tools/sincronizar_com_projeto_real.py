@@ -26,7 +26,6 @@ REAL = DEMO.parent / "dashboardfinanceiro"
 # Telas que a demo não tem: dependem de acesso direto ao banco ou ainda estão em teste.
 VIEWS_FORA = {
     "relatorio_extrato_saldo_bancos.py",      # Saldos Bancários (base de teste)
-    "relatorio_movimentacao_financeira.py",   # Extratos Bancários (consulta direta ao banco)
 }
 RENOMEAR = {"relatorio_fretes_mot_ibacem_pegasus.py": "relatorio_fretes_mot_matriz_filial.py",
             "relatorio_conferencia_ibacem_pegasus.py": "relatorio_conferencia_matriz_filial.py"}
@@ -49,6 +48,9 @@ TROCAS_GERAIS = [
     ("ibacem_pegasus", "matriz_filial"),
     ("IBACEM_PEGASUS", "MATRIZ_FILIAL"),
     ("ibacem_logo.png", "demo_logo.png"),
+    ("ORG_AMANA", "ORG_EMPRESA_B"),
+    ("AMANA BRASIL VEGETABLE NUTRITION", "EMPRESA B"),
+    ("AMANA", "EMPRESA B"),
     ("ArcelorMittal", "Siderúrgica"),
     ("Arcelor Mittal", "Siderúrgica"),
     ("Pegasus", "Filial"),
@@ -71,14 +73,11 @@ AJUSTES_APP = [
 ]
 LINHAS_FORA_APP = [
     '("🏦", "Saldos Bancários"),',
-    '("🏦", "Extratos Bancários"),',
-    '"Tesouraria > Extratos Bancários": "Extrato de Movimentação Bancária",',
 ]
 BLOCOS_FORA_APP = [
     ('    elif painel_atual == "Tesouraria > Saldos Bancários":\n        relatorio_extrato_saldo_bancos.render()\n\n', ""),
-    ('    elif painel_atual == "Tesouraria > Extratos Bancários":\n        relatorio_movimentacao_financeira.render()\n\n', ""),
 ]
-MODULOS_FORA_APP = ["relatorio_extrato_saldo_bancos", "relatorio_movimentacao_financeira"]
+MODULOS_FORA_APP = ["relatorio_extrato_saldo_bancos"]
 
 # Nomes que NÃO podem aparecer em nenhum arquivo da demo.
 PROIBIDOS = ["ibacem", "pegasus", "arcelor", "mittal", "werbeth", "sonda", "zanlorenzi", "atacadao", "glpi.corporativo",
@@ -115,6 +114,20 @@ def _ajustar_app(texto: str, avisos: list) -> str:
     return texto
 
 
+# Extrato de Movimentação Financeira Bancária: no painel de produção consulta o Oracle; na demo as três funções de acesso ao banco são trocadas pelas de
+# services/extrato_demo.py (dados fictícios). O import original sai e as trocas entram no fim do módulo (as funções procuram esses nomes na hora de rodar).
+IMPORT_BANCO_EXTRATO = "from services.data_service import _get_connection, _normalizar_colunas\n"
+FIM_EXTRATO_DEMO = (
+    "\n\n# ── Demonstração: dados fictícios no lugar da consulta ao banco ──────────────────────────────────────────────\n"
+    "from services.extrato_demo import carregar_uma_conta as _carregar_uma_conta, dados_conta as _dados_conta, conta_contabil as _conta_contabil  # noqa: E402\n")
+
+
+def _adaptar_extrato(texto: str, avisos: list) -> str:
+    if IMPORT_BANCO_EXTRATO not in texto:
+        avisos.append("relatorio_movimentacao_financeira.py: import de _get_connection não encontrado")
+    return texto.replace(IMPORT_BANCO_EXTRATO, "") + FIM_EXTRATO_DEMO
+
+
 def _copiar(origem: Path, destino: Path, tratar_app: bool = False, avisos: list | None = None) -> None:
     texto = _sanear(_ler(origem))
     if tratar_app:
@@ -141,13 +154,12 @@ MARCAS_ESTRUTURA = {
     "services/data_service": "  [na demo: dados fictícios]",
     "data_service.py ": "  [na demo: dados fictícios, sem Oracle]",
     "auth_service.py": "  [na demo: login admin / admin]",
-    "relatorio_movimentacao_financeira.py": "  [fora da demonstração]",
+    "relatorio_movimentacao_financeira.py": "  [na demo: dados fictícios]",
     "relatorio_extrato_saldo_bancos.py": "  [fora da demonstração]",
     "QUERY_MOVIMENTACAO_FINANCEIRA.sql": "  [fora da demonstração]",
     "QUERY_SALDOS_BANCARIOS.sql": "  [fora da demonstração]",
 }
 SUBSTITUICOES_README = [   # (regex, novo) aplicadas só ao trecho de painéis
-    (r"- \*\*Extratos Bancários:\*\*.*", "- **Extratos Bancários:** *(fora da demonstração: depende de acesso direto ao banco)*"),
     (r"- \*\*Saldos Bancários\*\*.*", "- **Saldos Bancários:** *(fora da demonstração)*"),
 ]
 NOTA_PERFORMANCE = ("> Na demonstração os dados são gerados em memória (sem Oracle); os tempos, caches e o acesso ao banco descritos "
@@ -212,6 +224,8 @@ def sincronizar() -> list:
                 continue
             destino = DEMO / pasta / RENOMEAR.get(origem.name, origem.name)
             _copiar(origem, destino)
+            if pasta == "views" and origem.name == "relatorio_movimentacao_financeira.py":
+                destino.write_text(_adaptar_extrato(_ler(destino), avisos), encoding="utf-8", newline="\n")
             copiados.append(f"{pasta}/{destino.name}")
 
     for nome in CONFIGS:
