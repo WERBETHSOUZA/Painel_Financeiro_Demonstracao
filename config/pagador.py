@@ -120,10 +120,12 @@ def classificar_parcelas(df: pd.DataFrame, hoje: pd.Timestamp | None = None) -> 
 
 
 def pagas_na_janela(df: pd.DataFrame, meses: int | None, hoje: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Parcelas pagas (com data) cujo pagamento caiu nos últimos `meses` meses (None = todo o histórico)."""
+    """Parcelas pagas (com data) cujo pagamento caiu nos últimos `meses` meses (None = todo o histórico; "ano" = ano corrente)."""
     hoje = pd.Timestamp.today().normalize() if hoje is None else pd.Timestamp(hoje).normalize()
     p = df[df["DIAS_ATRASO"].notna()]
-    if meses:
+    if isinstance(meses, str) and meses == "ano":
+        p = p[p["DT_ULT_PAG"].dt.year == hoje.year]
+    elif meses:
         p = p[p["DT_ULT_PAG"] >= hoje - pd.DateOffset(months=meses)]
     return p
 

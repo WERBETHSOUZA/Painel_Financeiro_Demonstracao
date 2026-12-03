@@ -182,13 +182,20 @@ def _historico_pagamentos(codigos_str: list):
     return pagador.classificar_parcelas(df)
 
 
-def _card_perfil_pagamento(df_hist: pd.DataFrame, altura: str) -> str:
-    """Card "Perfil de pagamento" (todo o histórico de pagamentos; janela em pagador.MESES_CARD): bom / regular / atenção / mau pagador."""
-    r = pagador.resumir(df_hist, pagador.MESES_CARD) if not df_hist.empty else {"perfil": "Sem histórico", "parcelas": 0}
+def _rotulo_periodo(meses) -> str:
+    """"Total" para todo o histórico, ou o ano corrente (ex.: "2026")."""
+    return str(pd.Timestamp.today().year) if meses == "ano" else "Total"
+
+
+def _card_perfil_pagamento(df_hist: pd.DataFrame, altura: str, meses=None, com_periodo: bool = True) -> str:
+    """Card "Perfil de pagamento" do período (meses=None: Total; "ano": ano corrente): bom / regular / atenção / mau pagador.
+    Sem `com_periodo` o título fica sem o "(Total)" / "(2026)" (na tela o período vem do botão do card)."""
+    r = pagador.resumir(df_hist, meses) if not df_hist.empty else {"perfil": "Sem histórico", "parcelas": 0}
     cor = pagador.COR_PERFIL[r["perfil"]]
-    # Só o essencial: o percentual do valor pago no prazo (12 meses) e o perfil em destaque
+    # Só o essencial: o percentual do valor pago no prazo e o perfil em destaque
     sub = f"{_fmt_dias(r['pct_prazo'])}% no prazo" if r["parcelas"] >= pagador.MIN_PARCELAS else "poucas parcelas pagas"
-    return _card_topo("Perfil de pagamento", r["perfil"].title(), subtitulo=sub, cor_borda=cor,
+    titulo = f"Perfil de pagamento ({_rotulo_periodo(meses)})" if com_periodo else "Perfil de pagamento"
+    return _card_topo(titulo, r["perfil"].title(), subtitulo=sub, cor_borda=cor,
                       cor_fundo=pagador.FUNDO_PERFIL[r["perfil"]], largura="100%", altura=altura,
                       tamanho_valor=tamanho_auto(r["perfil"].title(), 26, fator=0.5))
 
@@ -198,31 +205,27 @@ def _excel_historico(df_tab: pd.DataFrame, titulo: str) -> bytes:
                           titulo_planilha=f"Histórico de pagamentos — {titulo}")
 
 
-def _resumo_pagador(df_hist: pd.DataFrame, meses) -> None:
-    """Perfil do pagador no período `meses` (12, 24 ou None = todo o histórico): banner com o
+def _resumo_pagador(df_hist: pd.DataFrame, meses, recuo_esq: int = 0) -> None:
+    """Perfil do pagador no período `meses` (None = todo o histórico, "ano" = ano corrente): banner com o
     perfil e os números, e uma barra única com as faixas de pagamento que têm parcelas."""
     if df_hist.empty:
         st.info("Nenhuma parcela do Mercado Interno encontrada para esta seleção.")
         return
     r = pagador.resumir(df_hist, meses)
     cor = pagador.COR_PERFIL[r["perfil"]]
+    rotulo = _rotulo_periodo(meses)
     if r["parcelas"] == 0:
-        st.info("Nenhuma parcela paga nesse período.")
+        st.info(f"{rotulo}: nenhuma parcela paga nesse período.")
         return
     motivo = (f"{_fmt_dias(r['pct_prazo'])}% do valor pago no prazo · atraso médio ponderado de "
               f"{_fmt_dias(r['atraso_medio'])} dia(s) · pior atraso de {r['pior_atraso']} dia(s)")
     if r["parcelas"] < pagador.MIN_PARCELAS:
         motivo = f"só {r['parcelas']} parcela(s) paga(s) no período (mínimo de {pagador.MIN_PARCELAS}) · " + motivo
-    recente = ""
-    if meses is None:
-        r12 = pagador.resumir(df_hist, 12)
-        if r12["parcelas"] > 0:
-            recente = (f'<div style="font-size:12px;color:#ffffff;margin-top:6px">Últimos 12 meses: '
-                       f'{_fmt_dias(r12["pct_prazo"])}% no prazo · {r12["perfil"]}</div>')
     st.markdown(
-        f'<div style="border-left:4px solid {cor};background:{pagador.FUNDO_PERFIL[r["perfil"]]};border-radius:8px;padding:10px 14px;margin:6px 0 0">'
+        f'<div style="border-left:4px solid {cor};background:{pagador.FUNDO_PERFIL[r["perfil"]]};border-radius:8px;padding:10px 14px 10px {14 + recuo_esq}px;margin:6px 0 0;box-sizing:border-box;min-height:{76 if recuo_esq else 0}px">'
+        f'<div style="font-size:12px;color:#ffffff">{rotulo}</div>'
         f'<div style="font-size:18px;font-weight:700;color:#ffffff">{r["perfil"]}</div>'
-        f'<div style="font-size:12px;color:#aab4c4;margin-top:3px;line-height:1.5">{motivo}</div>{recente}</div>', unsafe_allow_html=True)
+        f'<div style="font-size:12px;color:#aab4c4;margin-top:3px;line-height:1.5">{motivo}</div></div>', unsafe_allow_html=True)
 
     # Barra única com as faixas que têm parcelas, e legenda curta embaixo
     fx = [(rot, q) for rot, q in pagador.faixas(df_hist, meses) if q > 0]
@@ -554,6 +557,9 @@ def render(
     # grupo é a que tem menos cards; cada card ocupa a largura da sua coluna, então o valor não corta):
     #   1) limite de crédito · 2) títulos em aberto (financeiro) · 3) situação e adiantamento / perfil de pagamento.
     _ADTO = object()   # no lugar do card de adiantamento, que leva o botão de atualizar por cima
+    _PERF = object()   # no lugar do card de perfil de pagamento, que leva o botão Total | ano corrente por cima
+    # Período do perfil de pagamento (botão do card): padrão = ano corrente ("ano"); None = Total. Vale para o card, o banner e a imagem.
+    _per_perfil = None if st.session_state.get("fcg_perfil_per", "ano") == "Total" else "ano"
     _grupo_limite = [
         _card_num("Limite Total", _formatar_moeda(limite_total),
                   cor_borda="#6366f1", largura="100%", altura=_H),
@@ -582,7 +588,7 @@ def render(
                    cor_borda=_sit_fat_cor, largura="100%", altura=_H),
         _card_topo("Situação Documental", situacao_cliente.capitalize(),
                    cor_borda=cor_sit, largura="100%", altura=_H),
-    ] + ([_card_perfil_pagamento(df_hist, _H)] if _com_historico else [])
+    ] + ([_PERF] if _com_historico else [])
 
     _tam_linhas, _cards_fcg = [], []
     # Cliente só do Mercado Externo: sem o card de perfil são 12 cards, que fecham 3 linhas de 4 (grade única, sem buracos).
@@ -633,6 +639,22 @@ def render(
                             mapa_adto = _adiantamento_recebido_por_agente(df_adto)
                             st.session_state[chave_adto] = float(sum(mapa_adto.get(c, 0.0) for c in codigos_str))
                             st.rerun()
+                elif _card is _PERF:
+                    with st.container(key="fcg_perfil_wrap"):
+                        st.markdown(_card_perfil_pagamento(df_hist, _H, _per_perfil, com_periodo=False), unsafe_allow_html=True)
+                        st.markdown(
+                            "<style>div[class*='st-key-fcg_perfil_wrap'] { position:relative !important; }"
+                            "div[class*='st-key-fcg_perfil_btns'] { position:absolute !important; top:8px !important; right:14px !important;"
+                            " z-index:10; margin:0 !important; gap:6px !important; width:96px !important; }"
+                            "div[class*='st-key-fcg_perfil_btns'] button { min-height:28px !important; padding:2px 8px !important; }"
+                            "div[class*='st-key-fcg_perfil_btns'] button p { font-size:12px !important; }</style>",
+                            unsafe_allow_html=True)
+                        with st.container(key="fcg_perfil_btns"):
+                            for _rot, _val in ((_rotulo_periodo("ano"), "ano"), ("Total", "Total")):
+                                if st.button(_rot, key=f"fcg_perfil_btn_{_val}", use_container_width=True,
+                                             type="primary" if (_per_perfil == "ano") == (_val == "ano") else "secondary"):
+                                    st.session_state["fcg_perfil_per"] = _val
+                                    st.rerun()
                 else:
                     st.markdown(_card, unsafe_allow_html=True)
             _pos += 1
@@ -833,7 +855,21 @@ def render(
         st.markdown(
             '<h3 style="margin:0 0 2px 0">Histórico de pagamentos</h3>', unsafe_allow_html=True)
         st.caption("Pagamento comparado ao crédito esperado (vencimento + 1 dia útil, sem fins de semana e feriados), só baixas do banco.")
-        _resumo_pagador(df_hist, None)   # histórico completo
+        # Mesmo botão do card de perfil (2026 | Total), aqui dentro da barra, no canto esquerdo; os dois usam o mesmo período.
+        with st.container(key="fcg_hist_wrap"):
+            st.markdown(
+                "<style>div[class*='st-key-fcg_hist_wrap'] { position:relative !important; }"
+                "div[class*='st-key-fcg_hist_filtro'] { position:absolute !important; top:48px !important; left:18px !important;"
+                " z-index:10; margin:0 !important; gap:6px !important; width:96px !important; }"
+                "div[class*='st-key-fcg_hist_filtro'] button { min-height:28px !important; padding:2px 8px !important; }"
+                "div[class*='st-key-fcg_hist_filtro'] button p { font-size:12px !important; }</style>", unsafe_allow_html=True)
+            with st.container(key="fcg_hist_filtro"):
+                for _rot, _val in ((_rotulo_periodo("ano"), "ano"), ("Total", "Total")):
+                    if st.button(_rot, key=f"fcg_hist_btn_{_val}", use_container_width=True,
+                                 type="primary" if (_per_perfil == "ano") == (_val == "ano") else "secondary"):
+                        st.session_state["fcg_perfil_per"] = _val
+                        st.rerun()
+            _resumo_pagador(df_hist, _per_perfil, recuo_esq=112)   # 2026 ou Total, conforme o botão
         st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
     elif _hist_me:
         st.markdown('<h3 style="margin:0 0 2px 0">Histórico de pagamentos</h3>', unsafe_allow_html=True)
@@ -881,7 +917,7 @@ def render(
                 colunas_moeda=["Saldo em Aberto"],
             )
     if _com_historico:
-        _corpo_historico(df_hist, nomes_agente, eh_grupo, titulo_escolhido, None)
+        _corpo_historico(df_hist, nomes_agente, eh_grupo, titulo_escolhido, _per_perfil)   # só as parcelas do período do botão (mais as em aberto)
 
     kpis = [
         ("Limite Total", limite_total, "moeda"),
@@ -983,14 +1019,15 @@ def render(
         {"label": "Adiantamento em Aberto", "valor": valor_adto_card, "cor": (46, 204, 113)},
     ]
     if _com_historico:                       # mesmo card "Perfil de pagamento" da tela (só o card, sem a faixa de faixas de pagamento)
-        _r_perfil = pagador.resumir(df_hist, pagador.MESES_CARD) if not df_hist.empty else {"perfil": "Sem histórico", "parcelas": 0}
-        _fundo_perfil = {"Ótimo pagador": (222, 236, 251), "Bom pagador": (224, 244, 231), "Regular": (250, 235, 210),
-                         "Atenção": (252, 228, 208), "Mau pagador": (250, 224, 222)}.get(_r_perfil["perfil"], (241, 243, 245))
-        cards_para_imagem.append({
-            "label": "Perfil de pagamento", "valor": _r_perfil["perfil"].title(),
-            "sub": (f"{_fmt_dias(_r_perfil['pct_prazo'])}% no prazo" if _r_perfil["parcelas"] >= pagador.MIN_PARCELAS else "poucas parcelas pagas"),
-            "cor": _rgb(pagador.COR_PERFIL[_r_perfil["perfil"]]), "fundo": _fundo_perfil,
-        })
+        for _m_perfil in (_per_perfil,):     # o período escolhido no botão do card (Total ou ano corrente)
+            _r_perfil = pagador.resumir(df_hist, _m_perfil) if not df_hist.empty else {"perfil": "Sem histórico", "parcelas": 0}
+            _fundo_perfil = {"Ótimo pagador": (222, 236, 251), "Bom pagador": (224, 244, 231), "Regular": (250, 235, 210),
+                             "Atenção": (252, 228, 208), "Mau pagador": (250, 224, 222)}.get(_r_perfil["perfil"], (241, 243, 245))
+            cards_para_imagem.append({
+                "label": f"Perfil de pagamento ({_rotulo_periodo(_m_perfil)})", "valor": _r_perfil["perfil"].title(),
+                "sub": (f"{_fmt_dias(_r_perfil['pct_prazo'])}% no prazo" if _r_perfil["parcelas"] >= pagador.MIN_PARCELAS else "poucas parcelas pagas"),
+                "cor": _rgb(pagador.COR_PERFIL[_r_perfil["perfil"]]), "fundo": _fundo_perfil,
+            })
     while len(cards_para_imagem) % _n:
         cards_para_imagem.append(None)
     cards_para_imagem += [
