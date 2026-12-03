@@ -541,7 +541,7 @@ def _itens_reclamacoes(df, cliente: str | None, df_cr: pd.DataFrame | None = Non
     return itens
 
 
-def _html_reclamacoes_pendentes(df, cliente: str | None, nomes: dict, df_cr: pd.DataFrame | None = None, sem_valores: bool = False) -> str:
+def _html_reclamacoes_pendentes(df, cliente: str | None, nomes: dict, df_cr: pd.DataFrame | None = None, sem_valores: bool = False, reserva_inferior: int = 0) -> str:
     """Tabela das reclamações de clientes no SyncProcess, com a etapa em que cada uma está numa coluna só (Situação, em duas linhas: a etapa e a data).
     Ordem: aprovação pendente (a mais antiga na frente), tratativa a definir, qualidade pendente, aprovada falta aplicar, qualidade recusada e concluídas
     (da mais recente à mais antiga); 8 linhas à vista, o resto na barra de rolagem. Saldo em Aberto = o que ainda está em aberto da NF no Contas a Receber
@@ -578,7 +578,7 @@ def _html_reclamacoes_pendentes(df, cliente: str | None, nomes: dict, df_cr: pd.
     cabeca = ('<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
               '<span style="color:#e0e0e0;font-size:14px;font-weight:600">Reclamações · andamento</span>'
               f'<span style="font-size:11px;color:#8892a4">{len(itens) - n_conc} em andamento · {n_conc} concluída(s) nos últimos 30 dias</span></div>')
-    return _CSS_RQ + f'<div class="rp-lista" style="border-top-color:#378ADD;height:100%;box-sizing:border-box">{cabeca}<div style="overflow-x:auto;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e"><div style="min-width:{550 if sem_valores else 900}px">{topo}<div style="max-height:352px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e">{linhas}</div></div></div></div>'   # 8 linhas à vista; largura mínima + rolagem lateral em tela pequena
+    return _CSS_RQ + f'<div class="rp-lista" style="border-top-color:#378ADD;height:100%;box-sizing:border-box{f';padding-bottom:{reserva_inferior}px' if reserva_inferior else ''}">{cabeca}<div style="overflow-x:auto;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e"><div style="min-width:{550 if sem_valores else 900}px">{topo}<div style="max-height:352px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a3a4a #1e1e2e">{linhas}</div></div></div></div>'   # 8 linhas à vista; largura mínima + rolagem lateral em tela pequena
 
 
 def _excel_reclamacoes(itens: list, nomes: dict) -> bytes:
@@ -1033,25 +1033,25 @@ def render(df_cr: pd.DataFrame, documental: bool = False, df_grupo_agentes=None,
                              help="Duas abas: Notas pendentes e Para desbloquear")
     # Para desbloquear e Reclamações ficam lado a lado, ABAIXO do quadro de notas (sempre à vista, sem depender das abas nem do filtro de cliente);
     # em tela estreita o Streamlit empilha
-    html_recl = _html_reclamacoes_pendentes(carregar_tratativas_pendentes(), None, _nomes_clientes(), df_cr)          # as reclamações mostram Desconto e Saldo NF também no Comercial (são tratativas do Comercial e da Qualidade)
+    html_recl = _html_reclamacoes_pendentes(carregar_tratativas_pendentes(), None, _nomes_clientes(), df_cr, reserva_inferior=54)          # as reclamações mostram Desconto e Saldo NF também no Comercial (são tratativas do Comercial e da Qualidade)
     if html_recl:
         with st.container(key="rp_par"):                     # os dois cards com a mesma altura (a coluna e o html esticam até o card mais alto)
             st.html("<style>.st-key-rp_par [data-testid='stHorizontalBlock']{align-items:stretch}"
                     ".st-key-rp_par [data-testid='stColumn']>div,.st-key-rp_par [data-testid='stColumn'] [data-testid='stElementContainer'],"
                     ".st-key-rp_par [data-testid='stColumn'] [data-testid='stHtml'],.st-key-rp_par [data-testid='stColumn'] [data-testid='stHtml']>div{height:100%}"
+                    ".st-key-rp_recl_wrap{position:relative;height:100%}.st-key-rp_recl_wrap>[data-testid='stVerticalBlock']{height:100%}"
+                    ".st-key-rp_recl_btn,.st-key-rp_par .st-key-rp_recl_btn [data-testid='stElementContainer']{height:auto !important}"
+                    ".st-key-rp_recl_btn{position:absolute !important;left:16px;bottom:12px;width:120px;z-index:5}"
                     "@media (max-width:1400px){.st-key-rp_par [data-testid='stHorizontalBlock']{flex-wrap:wrap}"
                     ".st-key-rp_par [data-testid='stColumn']{min-width:100% !important}}</style>")   # tela pequena: um card embaixo do outro
             c_desb, c_recl = st.columns([3, 7], gap="small")
             c_desb.html(_CSS + _CSS_RQ + _html_para_desbloquear(desbloquear))
-            c_recl.html(_CSS + html_recl)
-        # botão Excel das reclamações: numa linha própria, FORA do container que iguala a altura dos dois cards, para o "Para desbloquear" não esticar por causa dele
-        _, c_xl_rl = st.columns([3, 7], gap="small")
-        with c_xl_rl:
-            c_xr, _ = st.columns([1, 5])                     # botão compacto embaixo do card das reclamações, alinhado à esquerda
-            with c_xr:
-                botao_exportar_excel(lambda: _excel_reclamacoes(_itens_reclamacoes(carregar_tratativas_pendentes(), None, df_cr) or [], _nomes_clientes()),
-                                     f"Reclamacoes_Andamento_{datetime.date.today():%Y%m%d}.xlsx", key="rp_excel_recl", use_container_width=True, label="Excel",
-                                     help="Baixar a tabela Reclamações · andamento")
+            with c_recl, st.container(key="rp_recl_wrap"):       # o botão Excel fica DENTRO do card, no rodapé à esquerda (posicionado por CSS; o card reserva o espaço embaixo)
+                st.html(_CSS + html_recl)
+                with st.container(key="rp_recl_btn"):
+                    botao_exportar_excel(lambda: _excel_reclamacoes(_itens_reclamacoes(carregar_tratativas_pendentes(), None, df_cr) or [], _nomes_clientes()),
+                                         f"Reclamacoes_Andamento_{datetime.date.today():%Y%m%d}.xlsx", key="rp_excel_recl", use_container_width=True, label="Excel",
+                                         help="Baixar a tabela Reclamações · andamento")
     else:
         st.html(_CSS + _CSS_RQ + _html_para_desbloquear(desbloquear))
     if documental:
