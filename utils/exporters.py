@@ -9,7 +9,7 @@ from openpyxl.utils import get_column_letter
 _COLUNAS_GERAL_PADRAO = {
     "AP", "NF", "DOC", "Cód. Agente", "COD_FILIAL", "COD_ORG", "COD_AGENTE",
     "COD_CLIENTE", "NUM_LANCTO", "Parcela", "PARC",
-    "Cód. Cliente", "CÓD_CLIENTE", "Ano", "Semana", "NF", "Nosso Número",
+    "Cód.", "Cód. Cliente", "CÓD_CLIENTE", "Ano", "Semana", "NF", "Nosso Número",
     "Dias", "DIAS",
 }
 

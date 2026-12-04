@@ -26,7 +26,6 @@ FRASES = [
     "Faça hoje algo de que o seu eu de amanhã vá se orgulhar.",
     "Fazer bem feito é a forma mais simples de respeitar o próprio trabalho.",
     "Todo grande resultado começou com uma tarefa pequena bem feita.",
-    "O seu esforço de hoje é o resultado que alguém vai usar amanhã.",
     "Quem trabalha com honestidade dorme tranquilo.",
     "Capricho é o que transforma tarefa em trabalho de que você se orgulha.",
     "O que você faz importa mais do que você imagina.",

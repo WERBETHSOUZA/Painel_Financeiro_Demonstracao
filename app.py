@@ -20,7 +20,7 @@ from services.data_service import (
     carregar_adiantamento_saldo_agente, carregar_variacao_cambial_me,
 )
 from components import rodape_lateral
-from views import inconsistencias, inconsistencias_historico, relatorios, contas_receber, relatorio_contas_apagar, grupo_credito, situacao_cliente, boletos_dda, adiantamentos, contas_receber_painel, relatorio_contas_receber, relatorio_contas_receber_mi, relatorio_fretes_mot_matriz_filial, faturamento_cliente_grupo, relatorio_desconto_financeiro_pendente, relatorio_descontos_operacionais_mi, relatorio_recebimentos, relatorio_boleto_nao_gerado, relatorio_movimentacao_financeira, relatorio_grupos_credito, relatorio_variacao_cambial_me, acessos, faturamento_estado, visao_geral_comercial, resumo_pendencias, pendencias_conciliacao, movimento_financeiro
+from views import inconsistencias, inconsistencias_historico, relatorios, contas_receber, relatorio_contas_apagar, grupo_credito, situacao_cliente, boletos_dda, adiantamentos, contas_receber_painel, relatorio_contas_receber, relatorio_contas_receber_mi, relatorio_fretes_mot_matriz_filial, faturamento_cliente_grupo, relatorio_desconto_financeiro_pendente, relatorio_descontos_operacionais_mi, relatorio_recebimentos, relatorio_boleto_nao_gerado, relatorio_movimentacao_financeira, relatorio_grupos_credito, relatorio_variacao_cambial_me, relatorio_prorrogacao_me, acessos, faturamento_estado, visao_geral_comercial, resumo_pendencias, pendencias_conciliacao, movimento_financeiro
 
 
 def _pagina_aprovadores():
@@ -105,6 +105,12 @@ def _pagina_variacao_cambial_me():
     relatorio_variacao_cambial_me.render(df)
 
 
+def _pagina_prorrogacao_me():
+    with st.spinner("Carregando dados..."):
+        df = carregar_contas_receber()
+    relatorio_prorrogacao_me.render(df)
+
+
 # Agrupamento de páginas por domínio
 PAGINAS_RELATORIOS = {
     "👤 Aprovadores": _pagina_aprovadores,
@@ -119,6 +125,7 @@ PAGINAS_RELATORIOS = {
     "📄 Boletos a Gerar - MI": _pagina_boleto_nao_gerado,
     "💳 Grupo de Crédito": _pagina_relatorio_grupos_credito,
     "💱 Variação Cambial ME": _pagina_variacao_cambial_me,
+    "📄 Relatório Prorrogação - ME": _pagina_prorrogacao_me,
 }
 
 # Áreas da página inicial de Relatórios (ordem de exibição -> cor do cartão)
@@ -142,6 +149,7 @@ CARTOES_RELATORIOS = {
     "📄 Descontos Contratuais Pendentes - MI": ("Regra Financeiro: pendentes e aplicados no Mega, com a classe de desconto a lançar", "Contas a Receber"),
     "📄 Descontos Realizados": ("Descontos já realizados (ação 948), MI e ME: contratuais, operacionais e concedidos", "Movimento Financeiro"),
     "📄 Boletos a Gerar - MI": ("Todos os títulos sem boleto, com status Liberado/Bloqueado", "Contas a Receber"),
+    "📄 Relatório Prorrogação - ME": ("Títulos ME em aberto: prorrogação vencida ou a vencer e faturamento bloqueado", "Contas a Receber"),
     "💳 Grupo de Crédito": ("Limite, disponível, % utilizado, documentação e status de faturamento por grupo", "Grupo de Crédito"),
 }
 
@@ -152,6 +160,7 @@ NOVOS_RELATORIOS = {
     "📄 Descontos Realizados": datetime(2026, 10, 26),
     "📄 Contas a Receber - MI": datetime(2026, 10, 30),
     "📄 Fretes Mot - Matriz x Filial": datetime(2026, 11, 24),
+    "📄 Relatório Prorrogação - ME": datetime(2026, 12, 4),
 }
 
 # ── Configurações globais ──────────────────────────────────────────────────────
